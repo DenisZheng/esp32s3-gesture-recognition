@@ -30,6 +30,23 @@ SOURCE_TO_INDEX = {
 }
 
 
+# 顺序对应锁定的 HaGRIDv2 constants.py。
+HAGRID34_NAMES = (
+    "grabbing", "grip", "holy", "point", "call", "three3", "timeout", "xsign",
+    "hand_heart", "hand_heart2", "little_finger", "middle_finger",
+    "take_picture", "dislike", "fist", "four", "like", "mute", "ok",
+    "one", "palm", "peace", "peace_inverted", "rock", "stop",
+    "stop_inverted", "three", "three2", "two_up", "two_up_inverted",
+    "three_gun", "thumb_index", "thumb_index2", "no_gesture",
+)
+HAGRID34_SOURCE_TO_INDEX = {name: index for index, name in enumerate(HAGRID34_NAMES)}
+HAGRID_COMPOUND_GESTURES = frozenset((
+    "holy", "timeout", "xsign", "hand_heart", "hand_heart2", "take_picture", "thumb_index2",
+))
+CLASS_NAMES_BY_COUNT = {10: CLASS_NAMES, 34: HAGRID34_NAMES}
+SOURCES_BY_COUNT = {10: tuple(SOURCE_TO_INDEX), 34: HAGRID34_NAMES}
+
+
 class AnnotationError(ValueError):
     """Source annotation violates the strict per-hand label contract."""
 
@@ -83,9 +100,33 @@ def strict_hand_labels(
             class_id = 7
         else:
             raise AnnotationError(f"Unreviewed or unknown hand label: {label!r}")
-        c_x, c_y, width, height = xywh_to_yolo(box)
-        rows.append(f"{class_id} {c_x:.9f} {c_y:.9f} {width:.9f} {height:.9f}")
+        rows.append(_yolo_row(class_id, box))
     return rows
+
+
+def _yolo_row(class_id: int, box: Iterable[float]) -> str:
+    c_x, c_y, width, height = xywh_to_yolo(box)
+    return f"{class_id} {c_x:.9f} {c_y:.9f} {width:.9f} {height:.9f}"
+
+
+def official_gesture_rows(item: dict, source: str) -> list[str]:
+    """按 HaGRID 的手势检测标注转换，双手组合使用官方整组框。"""
+    combined = source in HAGRID_COMPOUND_GESTURES
+    if combined:
+        boxes, labels = item.get("united_bbox"), item.get("united_label")
+    else:
+        if item.get("united_bbox") or item.get("united_label"):
+            raise AnnotationError("Unexpected combined annotation for single-hand source")
+        boxes, labels = item.get("bboxes"), item.get("labels")
+    if (not isinstance(boxes, list) or not isinstance(labels, list)
+            or not boxes or len(boxes) != len(labels) or source not in labels):
+        raise AnnotationError("Missing or incomplete gesture boxes for source")
+    for label in labels:
+        if (not isinstance(label, str) or label not in HAGRID34_SOURCE_TO_INDEX
+                or (label in HAGRID_COMPOUND_GESTURES) != combined):
+            raise AnnotationError("Invalid gesture label for box type")
+    return [_yolo_row(HAGRID34_SOURCE_TO_INDEX[label], box)
+            for box, label in zip(boxes, labels)]
 
 
 def assert_subject_disjoint(split_users: dict[str, set[str]]) -> None:

@@ -6,6 +6,8 @@
 
 本项目的**应用目标是手势识别**，采用**一个 ESPDet-Pico 目标检测网络**同时预测手部 Bounding Box、置信度和下列十类（不是检测+分类两个模型）：`one, two, three, four, five, like, ok, no_gesture, call, dislike`。`no_gesture` 是有手部检测框的非命令手势，`no_hand` 不是第十一类。
 
+**HaGRIDv2 34 类训练**可用 `--num-classes 34` 选择。数据转换、双手组合标注和训练命令见 [34 类训练说明](docs/P2_HAGRID34_TRAINING.md)。
+
 **输入尺寸：224×224（基线）**。官方 ESPDet-Pico 手部检测使用 224×224，官方 MobileNetV2 对裁剪后的手部进行分类时才使用 128×128；本项目使用一张完整摄像头画面、一个模型完成定位及识别，故优先从 224×224 开始。详见[输入尺寸选型](docs/INPUT_RESOLUTION.md)。
 
 **ESP-DL 基线：v3.3.14**（2026-10-19 最新正式 Release，固定 Git SHA），ESP-IDF 仍为 v5.4.4。

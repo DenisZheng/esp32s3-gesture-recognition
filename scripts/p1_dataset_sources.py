@@ -159,15 +159,16 @@ def _safe_local(path: Path, root: Path) -> Path:
 
 
 class LocalAnnotations:
-    def __init__(self, mode: str, root: Path):
+    def __init__(self, mode: str, root: Path, *, sources: tuple[str, ...] = SOURCES):
         self.mode = mode
         self.root = root
+        self.sources = sources
         self.archive = _open_archive(root) if mode == "local-zip" else None
         if self.archive is None and (root.is_symlink() or not root.is_dir()):
             raise SourceError("Local annotation folder missing/symlinked")
 
     def get(self, split: str, source: str) -> bytes:
-        if split not in SPLITS or source not in SOURCES:
+        if split not in SPLITS or source not in self.sources:
             raise SourceError("Unknown split or gesture annotation")
         if self.archive:
             paths = (f"annotations/{split}/{source}.json", f"{split}/{source}.json",
@@ -235,7 +236,7 @@ def _atomic_private_write(path: Path, data: bytes):
         prefix=".p1-fetch-", suffix=".tmp", dir=path.parent, delete=False
     ) as handle:
         temp = Path(handle.name)
-        os.fchmod(handle.fileno(), 0o600)
+        os.fchmod(handle.fileno(), 0o600) if hasattr(os, "fchmod") else os.chmod(temp, 0o600)
         try:
             handle.write(data)
             handle.flush()
@@ -252,8 +253,9 @@ def _atomic_private_write(path: Path, data: bytes):
 
 
 class LocalImages:
-    def __init__(self, mode: str, root: Path):
+    def __init__(self, mode: str, root: Path, *, sources: tuple[str, ...] = SOURCES):
         self.mode, self.root = mode, root
+        self.sources = sources
         self.archives = {}
         self.index = {}
         if mode == "local-dir" and (root.is_symlink() or not root.is_dir()):
@@ -295,7 +297,7 @@ class LocalImages:
         return seen
 
     def has(self, source: str, stem: str) -> bool:
-        if source not in SOURCES or not STEM.fullmatch(stem):
+        if source not in self.sources or not STEM.fullmatch(stem):
             return False
         if self.mode == "local-zip":
             return stem in self._index(source)
@@ -482,11 +484,13 @@ class RemoteImages:
 
 
 def make_sources(mode: str, annotations: Path | None, images: Path | None,
-                 cache: Path | None, budget: ByteBudget):
+                 cache: Path | None, budget: ByteBudget, *,
+                 sources: tuple[str, ...] = SOURCES):
     if mode == "local-dir":
         if annotations is None or images is None:
             raise SourceError("local-dir requires annotation/image roots")
-        return LocalAnnotations(mode, annotations), LocalImages(mode, images)
+        return (LocalAnnotations(mode, annotations, sources=sources),
+                LocalImages(mode, images, sources=sources))
     if mode == "local-zip":
         if annotations is None or images is None:
             raise SourceError("local-zip requires annotation ZIP and folder of per-class ZIPs")

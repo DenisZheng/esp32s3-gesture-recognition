@@ -52,13 +52,13 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+from scripts.data_contract import CLASS_NAMES_BY_COUNT, SOURCES_BY_COUNT
+
 ROOT = Path(__file__).resolve().parents[1]
 # Dataset manifests retain the original HaGRID source directory names. The
 # model mapping is peace->two and palm->five, but QA must bind to the source
 # directories that actually exist in images/<split>/.
-CLASS_NAMES = (
-    "one", "peace", "three", "four", "palm", "like", "ok", "no_gesture", "call", "dislike",
-)
+CLASS_NAMES = SOURCES_BY_COUNT[10]
 SCHEMA = 1
 MIN_PER_CLASS = 5
 MAX_PER_CLASS = 60
@@ -109,8 +109,11 @@ def _load_dataset(dataset: Path) -> tuple[dict, dict]:
         private = json.loads(priv_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise QAError("dataset manifests are unreadable") from exc
-    if aggregate.get("model_classes") != 10:
-        raise QAError("dataset is not a ten-class dataset")
+    num_classes = aggregate.get("model_classes")
+    if num_classes not in SOURCES_BY_COUNT:
+        raise QAError("dataset must have 10 or 34 classes")
+    if num_classes == 34 and aggregate.get("class_names_ordered") != list(CLASS_NAMES_BY_COUNT[34]):
+        raise QAError("dataset does not use the official HaGRIDv2 class order")
     if not isinstance(private.get("sample_files"), list) or not private["sample_files"]:
         raise QAError("private sample manifest is empty")
     return aggregate, private
@@ -156,7 +159,8 @@ def prepare(dataset: Path, output: Path, per_class: int, seed: str,
     for row in rows:
         source = Path(row["image"]).parts[2]
         counts[source] = counts.get(source, 0) + 1
-    missing = [name for name in CLASS_NAMES if counts.get(name, 0) == 0]
+    num_classes = aggregate["model_classes"]
+    missing = [name for name in SOURCES_BY_COUNT[num_classes] if counts.get(name, 0) == 0]
     if missing:
         raise QAError(f"dataset has no samples for classes: {missing}")
 
@@ -198,6 +202,7 @@ def prepare(dataset: Path, output: Path, per_class: int, seed: str,
             "dataset": str(dataset.resolve()),
             "dataset_manifest_sha256": _sha256(dataset / "manifest.aggregate.json"),
             "dataset_p1_status": aggregate.get("status"),
+            "class_names_ordered": list(CLASS_NAMES_BY_COUNT[num_classes]),
             "per_class_requested": per_class,
             "counts_by_class": counts,
             "samples": samples,
@@ -263,6 +268,7 @@ def verify(dataset: Path, workspace: Path, review: Path,
     # The packet is bound to one dataset. Without this check a signed packet could
     # be replayed against any other dataset, because the review only references a
     # manifest hash that both sides happen to share.
+    aggregate, _ = _load_dataset(dataset)
     current_manifest_sha = _sha256(dataset / "manifest.aggregate.json")
     if manifest.get("dataset_manifest_sha256") != current_manifest_sha:
         raise QAError(
@@ -334,7 +340,7 @@ def verify(dataset: Path, workspace: Path, review: Path,
 
     # Guard against a rubber-stamp: every class needs a minimum of clean samples.
     minimum = max(MIN_PER_CLASS, int(manifest["per_class_requested"]) // 2)
-    for name in CLASS_NAMES:
+    for name in SOURCES_BY_COUNT[aggregate["model_classes"]]:
         approved = per_class_ok.get(name, 0)
         if approved < minimum:
             raise QAError(
@@ -420,6 +426,10 @@ def apply_ack(dataset: Path, ack: Path, *, data_root: Path | None = None) -> dic
         raise QAError("ack covers too few samples")
     if ack_doc.get("ok_rate", 0) < 0.9:
         raise QAError("ack ok-rate is below the acceptance threshold")
+    if aggregate.get("model_classes") == 34:
+        per_class_ok = ack_doc.get("per_class_ok", {})
+        if any(per_class_ok.get(name, 0) < MIN_PER_CLASS for name in SOURCES_BY_COUNT[34]):
+            raise QAError("ack must cover every HaGRIDv2 class")
 
     aggregate["human_visual_decode_and_legal_qa_status"] = "PASS"
     aggregate["human_visual_qa"] = {

@@ -36,7 +36,7 @@ TAIL_BYTES = 65_536
 ENTRY_PATTERN = re.compile(r"^annotations/(train|val|test)/([a-z_]+)\.json$")
 RANGE_PATTERN = re.compile(r"^bytes (\d+)-(\d+)/(\d+)$")
 MAX_COMPRESSED = 24 * 1024 * 1024
-MAX_UNCOMPRESSED = 120 * 1024 * 1024
+MAX_UNCOMPRESSED = 256 * 1024 * 1024
 
 
 @dataclass(frozen=True)

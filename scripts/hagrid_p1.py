@@ -18,7 +18,7 @@ from pathlib import Path
 
 from scripts.data_contract import (
     AnnotationError, CLASS_NAMES, SOURCE_TO_INDEX,
-    assert_subject_disjoint, strict_hand_labels,
+    assert_subject_disjoint, official_gesture_rows, strict_hand_labels,
 )
 from scripts.hagrid_policy import (
     PolicyError, approve_hard_negatives, validate_requested_sources,
@@ -127,7 +127,8 @@ def _paths(annotation_root: Path, sources: tuple[str, ...]):
 
 
 def _check_sample(
-    stem: str, item: object, non_command_sources: frozenset[str] = frozenset()
+    stem: str, item: object, non_command_sources: frozenset[str] = frozenset(),
+    *, gesture_source: str | None = None,
 ) -> tuple[str, list[str]]:
     if not isinstance(stem, str) or not SAFE_NAME.fullmatch(stem):
         raise PreparationError("Unsafe or malformed image key")
@@ -136,6 +137,11 @@ def _check_sample(
     subject = item.get("user_id")
     if not isinstance(subject, str) or not subject.strip():
         raise PreparationError("Missing subject ID")
+    if gesture_source is not None:
+        try:
+            return subject, official_gesture_rows(item, gesture_source)
+        except (TypeError, ValueError) as exc:
+            raise PreparationError("Invalid HaGRID gesture annotation") from exc
     # A compound/union box is not a physical-hand annotation. Do not infer.
     if item.get("united_bbox"):
         raise PreparationError("Compound two-hand annotation requires manual review")

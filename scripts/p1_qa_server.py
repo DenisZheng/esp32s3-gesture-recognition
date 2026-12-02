@@ -47,7 +47,7 @@ def _atomic_write_json(path: Path, value: dict) -> None:
 def _page(manifest: dict, form: dict) -> str:
     samples = json.dumps(manifest["samples"], ensure_ascii=False).replace("<", "\\u003c")
     initial = json.dumps(form, ensure_ascii=False).replace("<", "\\u003c")
-    names = json.dumps(MODEL_CLASSES, ensure_ascii=False)
+    names = json.dumps(manifest.get("class_names_ordered", MODEL_CLASSES)).replace("<", "\\u003c")
     return f"""<!doctype html>
 <meta charset="utf-8">
 <title>HaGRID P1 QA</title>

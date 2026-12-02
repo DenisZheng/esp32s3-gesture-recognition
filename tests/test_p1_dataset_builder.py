@@ -179,6 +179,16 @@ class TenClassManualDatasetTests(unittest.TestCase):
         self.assertTrue(report["no_gesture_is_bbox_class_7_not_no_hand"])
         self.assertFalse(report["actual_download_or_training_started"])
 
+    def test_manual_directory_can_link_images_without_copying(self):
+        if os.name == "nt":
+            self.skipTest("Windows symlink privilege is not guaranteed in CI")
+        result = self.build(link_images=True)
+        self.assertEqual(result["image_storage"], "symlink")
+        image = next((self.output / "images").rglob("*.jpg"))
+        self.assertTrue(image.is_symlink())
+        self.assertEqual(image.resolve(), (self.photos / image.parts[-2] / image.name).resolve())
+        self.assertEqual(verify_output(self.output)["samples"], 40)
+
     def test_manual_directory_builds_three_splits_all_ten_classes(self):
         result = self.build()
         self.assertEqual(result["status"], "TEN_CLASS_CANDIDATE_BUILT_PENDING_HUMAN_QA")

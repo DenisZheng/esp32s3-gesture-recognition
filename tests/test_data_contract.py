@@ -4,7 +4,9 @@ import unittest
 
 from scripts.data_contract import (
     AnnotationError,
+    HAGRID34_NAMES,
     assert_subject_disjoint,
+    official_gesture_rows,
     strict_hand_labels,
     xywh_to_yolo,
 )
@@ -43,6 +45,28 @@ class DatasetContractTests(unittest.TestCase):
         self.assertEqual(strict_hand_labels([], [], verified_no_hand=True), [])
         with self.assertRaises(AnnotationError):
             strict_hand_labels([[0.1, 0.1, 0.2, 0.3]], ["palm"], verified_no_hand=True)
+
+    def test_hagrid34_single_and_compound_targets(self):
+        boxes = [[0.1, 0.2, 0.2, 0.2], [0.5, 0.2, 0.2, 0.2]]
+        single = {"bboxes": boxes, "labels": ["peace", "no_gesture"]}
+        self.assertEqual([r.split()[0] for r in official_gesture_rows(single, "peace")],
+                         ["21", "33"])
+        self.assertEqual(len(HAGRID34_NAMES), 34)
+        self.assertNotIn("no_hand", HAGRID34_NAMES)
+
+        compound = {
+            "bboxes": boxes,
+            "labels": ["hand_heart", "hand_heart"],
+            "united_bbox": [[0.1, 0.2, 0.6, 0.2]],
+            "united_label": ["hand_heart"],
+        }
+        self.assertEqual(
+            official_gesture_rows(compound, "hand_heart"),
+            ["8 0.400000000 0.300000000 0.600000000 0.200000000"],
+        )
+        compound["united_bbox"] = None
+        with self.assertRaises(AnnotationError):
+            official_gesture_rows(compound, "hand_heart")
 
     def test_user_split_leakage(self):
         assert_subject_disjoint({"train": {"u-a", "u-b"}, "val": {"u-c"}, "test": {"u-d"}})

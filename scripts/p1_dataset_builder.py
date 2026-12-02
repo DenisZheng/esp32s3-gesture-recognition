@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""P1-05 ten-class private dataset builder: local-dir, local-zip or auto Range.
+"""P1 private dataset builder for the ten-class baseline and HaGRIDv2 34 classes.
 
-P1 owner license + full ten-class visual mapping are mandatory BEFORE reading
-actual person data. Auto uses only official index-SHA-pinned HaGRID sources and
+Owner license approval is required before reading person data. The ten-class
+mode also requires visual mapping approval. Auto uses only official index-SHA-pinned HaGRID sources and
 a resumable PRIVATE CRC-checked cache. Manual modes consume already downloaded
 source JPEG folders or per-class ZIPs. No YOLO training is launched.
 
@@ -19,12 +19,15 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from scripts.data_contract import AnnotationError, CLASS_NAMES, SOURCE_TO_INDEX, assert_subject_disjoint
+from scripts.data_contract import (
+    AnnotationError, CLASS_NAMES, CLASS_NAMES_BY_COUNT, SOURCES_BY_COUNT, assert_subject_disjoint,
+)
 from scripts.hagrid_p1 import ROOT, PreparationError, _approval, _check_sample
 from scripts.hagrid_policy import policy_sha256
 from scripts.hagrid_image_zip64 import ImageRangeError
 from scripts.p1_dataset_sources import (
-    ByteBudget, RemoteImages, SOURCES, SPLITS, SourceError, STEM, make_sources,
+    ByteBudget, LocalImages, RemoteImages, SOURCES, SPLITS,
+    SourceError, STEM, make_sources,
 )
 
 SCHEMA = 1
@@ -32,6 +35,10 @@ DEFAULT_COUNTS = {"train": 500, "val": 50, "test": 50}
 MAX_PER_SOURCE = 2000
 ANNOTATION_BYTES_OFFICIAL = 171_848_608  # public ZIP metadata, ten classes / three splits
 MIN_LOCAL_JPEG_BYTES = 4
+CANDIDATE_STATUS = {
+    10: "TEN_CLASS_CANDIDATE_BUILT_PENDING_HUMAN_QA",
+    34: "HAGRID34_CANDIDATE_BUILT_PENDING_HUMAN_QA",
+}
 MAX_CANDIDATE_RECORDS = 100_000
 
 
@@ -110,15 +117,16 @@ def _prioritized_candidates(rows):
     return first + remaining
 
 
-def _gather_candidates(annotations, images, seed: str):
+def _gather_candidates(annotations, images, seed: str, *, num_classes: int):
     """Scan all original splits BEFORE fetching a single personal JPEG."""
     users = {split: set() for split in SPLITS}
+    subject_splits = {}
     selected = {}
     rejection = Counter()
     annotation_hashes = {}
     valid_records = Counter()
     for split in SPLITS:
-        for source in SOURCES:
+        for source in SOURCES_BY_COUNT[num_classes]:
             raw = annotations.get(split, source)
             annotation_hashes[f"{split}/{source}.json"] = hashlib.sha256(raw).hexdigest()
             doc = _read_source_json(raw)
@@ -129,13 +137,15 @@ def _gather_candidates(annotations, images, seed: str):
                 if isinstance(record, dict):
                     subject = record.get("user_id")
                     if isinstance(subject, str) and subject.strip():
-                        users[split].add(subject)
+                        subject_splits.setdefault(subject, set()).add(split)
                 try:
-                    subject, yolo = _check_sample(stem, record)
+                    subject, yolo = _check_sample(
+                        stem, record, gesture_source=source if num_classes == 34 else None,
+                    )
                 except PreparationError:
                     rejection[split] += 1
                     continue
-                if source not in record.get("labels", ()):
+                if num_classes == 10 and source not in record.get("labels", ()):
                     rejection[split] += 1
                     continue
                 valid_records[split] += 1
@@ -143,6 +153,27 @@ def _gather_candidates(annotations, images, seed: str):
                     continue
                 candidates.append((_rank(seed, split, source, stem), stem, subject, yolo))
             selected[(split, source)] = _prioritized_candidates(candidates)
+    overlapping = {
+        subject for subject, splits in subject_splits.items() if len(splits) > 1
+    }
+    if overlapping and num_classes == 10:
+        raise DatasetBuildError("Original subject IDs overlap across train/val/test")
+    subject_owner = {
+        subject: next(split for split in SPLITS if split in subject_splits[subject])
+        for subject in overlapping
+    }
+    dropped_subject_records = Counter()
+    for (split, source), candidates in selected.items():
+        retained = []
+        for candidate in candidates:
+            subject = candidate[2]
+            if subject in subject_owner and subject_owner[subject] != split:
+                dropped_subject_records[split] += 1
+                continue
+            retained.append(candidate)
+            if isinstance(subject, str) and subject.strip():
+                users[split].add(subject)
+        selected[(split, source)] = retained
     try:
         assert_subject_disjoint(users)
     except AnnotationError as exc:
@@ -150,26 +181,46 @@ def _gather_candidates(annotations, images, seed: str):
     return selected, {
         "original_annotation_sha256": annotation_hashes,
         "subjects_by_split": {key: len(s) for key, s in users.items()},
+        "cross_split_subjects_detected": len(overlapping),
+        "dropped_cross_split_subject_records": {
+            split: dropped_subject_records[split] for split in SPLITS
+        },
         "invalid_annotation_records_by_split": {s: rejection[s] for s in SPLITS},
         "valid_annotation_records_by_split": {s: valid_records[s] for s in SPLITS},
     }
 
 
 def build_dataset(
-    mode: str, output: Path, license_ack: Path, mapping_ack: Path,
+    mode: str, output: Path, license_ack: Path, mapping_ack: Path | None = None,
     *, annotations: Path | None = None, images: Path | None = None,
     cache: Path | None = None, counts: dict[str, int] | None = None,
     full: bool = False, seed: str = "espdet-p1-05-v1", max_transfer_gib: int = 12,
-    max_output_gib: int = 12, prefetch_workers: int = 8,
+    max_output_gib: int = 12, prefetch_workers: int = 8, num_classes: int = 10,
+    link_images: bool = False,
 ):
     # Important: no user-submitted/official image or JSON reads before gate.
     if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CI") == "true":
         raise DatasetBuildError("Real HaGRID dataset processing is forbidden in CI")
+    if num_classes not in CLASS_NAMES_BY_COUNT:
+        raise DatasetBuildError("Supported class counts are 10 and 34")
+    if num_classes == 34 and mode != "local-dir":
+        raise DatasetBuildError("34-class HaGRIDv2 requires local image and annotation folders")
+    if link_images and mode != "local-dir":
+        raise DatasetBuildError("Image symlinks require local-dir mode")
+    class_names = CLASS_NAMES_BY_COUNT[num_classes]
+    sources = SOURCES_BY_COUNT[num_classes]
     try:
         _approval(license_ack, "license")
-        _approval(mapping_ack, "mapping")
+        if num_classes == 10:
+            if mapping_ack is None:
+                raise PreparationError("Missing ten-class mapping approval")
+            _approval(mapping_ack, "mapping")
     except PreparationError as exc:
-        raise DatasetBuildError("Owner license and all-ten mapping approvals are required") from exc
+        detail = (
+            "Owner license and all-ten mapping approvals" if num_classes == 10
+            else "Owner license approval"
+        )
+        raise DatasetBuildError(f"{detail} required") from exc
     if full:
         if mode != "local-dir":
             raise DatasetBuildError("Full mode is only supported for a local directory")
@@ -182,8 +233,9 @@ def build_dataset(
         raise DatasetBuildError("Choose local-dir, local-zip or auto mode")
     if not isinstance(seed, str) or not 1 <= len(seed) <= 120:
         raise DatasetBuildError("Nonempty deterministic seed (max 120) required")
+    output_limit = 256 if num_classes == 34 else 100
     if (type(max_transfer_gib) is not int or not 1 <= max_transfer_gib <= 60
-            or type(max_output_gib) is not int or not 1 <= max_output_gib <= 100):
+            or type(max_output_gib) is not int or not 1 <= max_output_gib <= output_limit):
         raise DatasetBuildError("Unsafe byte budget; choose explicit limits")
     if type(prefetch_workers) is not int or not 3 <= prefetch_workers <= 32:
         raise DatasetBuildError("Prefetch workers must be 3..32")
@@ -207,8 +259,11 @@ def build_dataset(
     dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     a = im = None
     try:
-        a, im = make_sources(mode, annotations, images, cache, budget)
-        candidates, provenance = _gather_candidates(a, im, seed)
+        a, im = make_sources(mode, annotations, images, cache, budget, sources=sources)
+        if link_images and not isinstance(im, LocalImages):
+            raise DatasetBuildError("Image symlinks require a local image folder")
+        image_source_root = im.root.resolve() if link_images else None
+        candidates, provenance = _gather_candidates(a, im, seed, num_classes=num_classes)
         with tempfile.TemporaryDirectory(
             prefix=".p1-05-dataset-", dir=dest.parent
         ) as tmp:
@@ -236,12 +291,12 @@ def build_dataset(
 
                 im.prefetch(
                     [(split, source, row[1])
-                     for split in SPLITS for source in SOURCES
+                     for split in SPLITS for source in sources
                      for row in candidates[(split, source)][:_want(split)]],
                     workers=prefetch_workers,
                 )
             for split in SPLITS:
-                for source in SOURCES:
+                for source in sources:
                     quota = (len(candidates[(split, source)]) if full
                              else counts[split])
                     selected_count = 0
@@ -296,20 +351,32 @@ def build_dataset(
                         label_path = stage / "labels" / rel.with_suffix(".txt")
                         photo.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                         label_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                        photo.write_bytes(image)
+                        if link_images:
+                            source_photo = image_source_root / source / f"{stem}.jpg"
+                            source_photo = source_photo.resolve()
+                            if (not source_photo.is_file()
+                                    or not source_photo.is_relative_to(image_source_root)):
+                                raise DatasetBuildError("Local image target escapes source root")
+                            photo.symlink_to(os.path.relpath(
+                                source_photo, dest / "images" / rel.parent
+                            ))
+                        else:
+                            photo.write_bytes(image)
                         label_path.write_bytes(label)
                         seen_hashes[sha] = split
                         selected_count += 1
                         selected_stats[split] += 1
                         for row in rows:
-                            class_boxes[CLASS_NAMES[int(row.split()[0])]] += 1
+                            class_boxes[class_names[int(row.split()[0])]] += 1
                         # File names/hashes are PRIVATE. Do not copy to GitHub.
                         manifest.append({
-                            "image": str(Path("images") / rel),
+                            "image": (Path("images") / rel).as_posix(),
                             "sha256": sha,
-                            "label": str(Path("labels") / rel.with_suffix(".txt")),
+                            "label": (Path("labels") / rel.with_suffix(".txt")).as_posix(),
                             "label_sha256": hashlib.sha256(label).hexdigest(),
                         })
+                    if num_classes == 34 and selected_count == 0:
+                        raise DatasetBuildError(f"No usable images for {split}/{source}")
                     if selected_count != quota and (
                         not full or source_skipped or not source_duplicates
                     ):
@@ -319,11 +386,13 @@ def build_dataset(
                         )
             aggregate = {
                 "schema_version": SCHEMA,
-                "status": "TEN_CLASS_CANDIDATE_BUILT_PENDING_HUMAN_QA",
-                "model_classes": 10,
+                "status": CANDIDATE_STATUS[num_classes],
+                "model_classes": num_classes,
                 "model_input_hw": [224, 224],
-                "sources": list(SOURCES),
+                "sources": list(sources),
                 "source_mode": mode,
+                "image_storage": "symlink" if link_images else "copy",
+                "image_source_root": str(image_source_root) if link_images else None,
                 "source_policy_sha256": policy_sha256(),
                 "classes_config_sha256": hashlib.sha256(
                     (ROOT / "configs/classes.json").read_bytes()
@@ -338,14 +407,18 @@ def build_dataset(
                     {
                         split: {
                             source: len(candidates[(split, source)])
-                            for source in SOURCES
+                            for source in sources
                         }
                         for split in SPLITS
                     }
                     if full else dict(counts)
                 ),
-                "box_counts": {label: class_boxes[label] for label in CLASS_NAMES},
+                "box_counts": {label: class_boxes[label] for label in class_names},
                 "source_subject_counts": provenance["subjects_by_split"],
+                "cross_split_subjects_detected": provenance["cross_split_subjects_detected"],
+                "dropped_cross_split_subject_records": provenance[
+                    "dropped_cross_split_subject_records"
+                ],
                 "invalid_records_by_split": provenance["invalid_annotation_records_by_split"],
                 "discarded_cross_label_records_not_silently_ignored": True,
                 "seen_image_sha256_count": len(seen_hashes),
@@ -358,8 +431,8 @@ def build_dataset(
             }
             dataset_yaml = "path: " + json.dumps(str(dest)) + "\n"
             dataset_yaml += "train: images/train\nval: images/val\ntest: images/test\n"
-            dataset_yaml += "nc: 10\nnames:\n"
-            dataset_yaml += "".join(f"  {i}: {name}\n" for i, name in enumerate(CLASS_NAMES))
+            dataset_yaml += f"nc: {num_classes}\nnames:\n"
+            dataset_yaml += "".join(f"  {i}: {name}\n" for i, name in enumerate(class_names))
             # The YAML is part of the dataset contract, not just a pointer: it
             # fixes class order and split paths. Record its hash in the manifest
             # so a later edit cannot keep the image/label hashes valid while
@@ -367,7 +440,7 @@ def build_dataset(
             aggregate["dataset_yaml_sha256"] = hashlib.sha256(
                 dataset_yaml.encode("utf-8")
             ).hexdigest()
-            aggregate["class_names_ordered"] = list(CLASS_NAMES)
+            aggregate["class_names_ordered"] = list(class_names)
             private = {
                 "schema_version": SCHEMA,
                 "created_on": date.today().isoformat(),
@@ -397,9 +470,11 @@ def build_dataset(
             a.close()
     # Aggregate only; no original filename, source key, ID or image digest.
     return {
-        "status": "TEN_CLASS_CANDIDATE_BUILT_PENDING_HUMAN_QA",
+        "status": CANDIDATE_STATUS[num_classes],
         "output": str(dest),
         "source_mode": mode,
+        "image_storage": "symlink" if link_images else "copy",
+        "image_source_root": str(image_source_root) if link_images else None,
         "by_split": aggregate["by_split"],
         "box_counts": aggregate["box_counts"],
         "network_bytes_accounted": budget.used if mode == "auto" else 0,
@@ -420,11 +495,15 @@ def verify_output(folder: Path) -> dict:
         manifest = json.loads(private_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise DatasetBuildError("Missing/invalid private dataset manifests") from exc
-    if (aggregate.get("status") != "TEN_CLASS_CANDIDATE_BUILT_PENDING_HUMAN_QA"
-            or aggregate.get("model_classes") != 10
+    num_classes = aggregate.get("model_classes")
+    if (num_classes not in CLASS_NAMES_BY_COUNT
+            or aggregate.get("status") != CANDIDATE_STATUS[num_classes]
             or aggregate.get("P1_pass") not in (False, True)
             or manifest.get("schema_version") != SCHEMA):
         raise DatasetBuildError("Not a P1-05 candidate dataset")
+    sources = SOURCES_BY_COUNT[num_classes]
+    if num_classes == 34 and aggregate.get("class_names_ordered") != list(sources):
+        raise DatasetBuildError("Manifest does not use the HaGRIDv2 34-class order")
     calculated = hashlib.sha256(json.dumps(aggregate, sort_keys=True).encode()).hexdigest()
     if calculated != manifest.get("aggregate_sha256"):
         raise DatasetBuildError("Aggregate dataset manifest changed")
@@ -441,18 +520,39 @@ def verify_output(folder: Path) -> dict:
                     Path(rel).is_absolute() or ".." in Path(rel).parts or
                     not rel.startswith(stem + "/")):
                 raise DatasetBuildError("Unsafe dataset manifest relative path")
+        for rel, stem in ((rel_img, "images"), (rel_lbl, "labels")):
+            if (not isinstance(rel, str) or "\\" in rel or
+                    Path(rel).is_absolute() or ".." in Path(rel).parts or
+                    not rel.startswith(stem + "/")):
+                raise DatasetBuildError("Unsafe dataset manifest relative path")
         img, label = base / rel_img, base / rel_lbl
-        if (not img.is_file() or not label.is_file() or img.is_symlink()
-                or label.is_symlink() or not img.resolve().is_relative_to(base)
+        parts = Path(rel_img).parts
+        if len(parts) != 4 or parts[1] not in SPLITS or parts[2] not in sources:
+            raise DatasetBuildError("Malformed output split or source path")
+        storage = aggregate.get("image_storage", "copy")
+        if storage == "symlink":
+            source_root_raw = aggregate.get("image_source_root")
+            if not isinstance(source_root_raw, str) or not source_root_raw:
+                raise DatasetBuildError("Symlink dataset has no image source root")
+            source_root = Path(source_root_raw).resolve()
+            expected = source_root / parts[2] / parts[3]
+            if (not img.is_symlink() or not img.is_file()
+                    or img.resolve() != expected.resolve()
+                    or not img.resolve().is_relative_to(source_root)):
+                raise DatasetBuildError("Dataset image symlink escapes source root")
+        elif storage == "copy":
+            if (not img.is_file() or img.is_symlink()
+                    or not img.resolve().is_relative_to(base)):
+                raise DatasetBuildError("Missing/symlinked dataset image")
+        else:
+            raise DatasetBuildError("Unknown dataset image storage mode")
+        if (not label.is_file() or label.is_symlink()
                 or not label.resolve().is_relative_to(base)):
-            raise DatasetBuildError("Missing/symlinked dataset image/label")
+            raise DatasetBuildError("Missing/symlinked dataset label")
         if (hashlib.sha256(img.read_bytes()).hexdigest() != row.get("sha256")
                 or hashlib.sha256(label.read_bytes()).hexdigest()
                 != row.get("label_sha256")):
             raise DatasetBuildError("Dataset JPEG or YOLO label changed after preparation")
-        parts = Path(rel_img).parts
-        if len(parts) != 4 or parts[1] not in SPLITS or parts[2] not in SOURCES:
-            raise DatasetBuildError("Malformed output split or source path")
         counts[parts[1]] += 1
     if {s: counts[s] for s in SPLITS} != aggregate.get("by_split"):
         raise DatasetBuildError("Manifest split count differs from file evidence")
@@ -485,6 +585,8 @@ def main() -> None:
         b.add_argument(f"--{key}-per-source", type=int, default=default)
     b.add_argument("--full", action="store_true",
                    help="use every valid image in each source/split; local-dir only")
+    b.add_argument("--link-images", action="store_true",
+                   help="keep local source JPEGs in place and create verified symlinks")
     b.add_argument("--seed", default="espdet-p1-05-v1")
     b.add_argument("--max-transfer-gib", type=int, default=12)
     b.add_argument("--max-output-gib", type=int, default=12)
@@ -510,6 +612,7 @@ def main() -> None:
                 max_transfer_gib=args.max_transfer_gib,
                 max_output_gib=args.max_output_gib,
                 prefetch_workers=args.prefetch_workers,
+                link_images=args.link_images,
             )
     except DatasetBuildError as exc:
         p.exit(2, f"FAIL CLOSED: {exc}\n")

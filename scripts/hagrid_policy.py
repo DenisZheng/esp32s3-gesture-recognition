@@ -10,21 +10,16 @@ import json
 from datetime import date
 from pathlib import Path
 
-from scripts.data_contract import SOURCE_TO_INDEX
+from scripts.data_contract import (
+    HAGRID34_NAMES, HAGRID_COMPOUND_GESTURES, SOURCE_TO_INDEX,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_FILE = ROOT / "configs" / "hagrid_v2_source_policy.json"
 
 # The set was audited against HaGRIDv2's pinned constants.py. Deliberately
 # explicit: upstream source additions/renames must require a policy PR.
-OFFICIAL_SOURCES = frozenset((
-    "grabbing", "grip", "holy", "point", "call", "three3", "timeout", "xsign",
-    "hand_heart", "hand_heart2", "little_finger", "middle_finger",
-    "take_picture", "dislike", "fist", "four", "like", "mute", "ok",
-    "one", "palm", "peace", "peace_inverted", "rock", "stop",
-    "stop_inverted", "three", "three2", "two_up", "two_up_inverted",
-    "three_gun", "thumb_index", "thumb_index2", "no_gesture",
-))
+OFFICIAL_SOURCES = frozenset(HAGRID34_NAMES)
 GROUPS = (
     "primary_sources",
     "reviewable_noncommand_candidates",
@@ -56,7 +51,7 @@ def read_policy(path: Path = POLICY_FILE) -> dict:
     raw = doc.get("raw_sources")
     if (not isinstance(raw, list) or len(raw) != 34
             or not all(isinstance(s, str) for s in raw)
-            or set(raw) != OFFICIAL_SOURCES):
+            or tuple(raw) != HAGRID34_NAMES):
         raise PolicyError("HaGRIDv2 34-source catalog differs from the pinned upstream")
     groups = []
     for group in GROUPS:
@@ -86,7 +81,7 @@ def read_policy(path: Path = POLICY_FILE) -> dict:
         raise PolicyError("Potential number-two aliases must stay quarantined")
     if "peace" not in groups[0] or SOURCE_TO_INDEX.get("peace") != 1:
         raise PolicyError("`peace` must be the reviewed class-1 two source")
-    if not {"hand_heart", "hand_heart2", "xsign"}.issubset(groups[3]):
+    if groups[3] != HAGRID_COMPOUND_GESTURES:
         raise PolicyError("Compound two-hand classes must stay quarantined")
     return doc
 

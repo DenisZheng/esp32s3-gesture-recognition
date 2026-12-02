@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 real-training entry for the pinned ESPDet-Pico nc=10 model.
+"""P2 training and evaluation for pinned 10- or 34-class ESPDet-Pico models.
 
 The repository previously shipped only host probes plus an upstream
 `train.py`; there was no auditable local entry that produced a run directory,
@@ -30,10 +30,13 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+from scripts.data_contract import CLASS_NAMES_BY_COUNT
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "external" / "esp-detection"
@@ -89,12 +92,12 @@ def check_upstream() -> str:
     return head
 
 
-def check_dataset(data: Path) -> dict:
+def check_dataset(data: Path, num_classes: int = 10) -> dict:
     if not data.is_file() or data.is_symlink():
         raise TrainError("dataset.yaml missing or symlinked")
     text = data.read_text(encoding="utf-8")
-    if "nc: 10" not in text:
-        raise TrainError("dataset.yaml must declare nc: 10 for the gesture contract")
+    if re.findall(r"^nc:[ \t]*(\d+)[ \t]*(?:#[^\n]*)?$", text, re.M) != [str(num_classes)]:
+        raise TrainError(f"dataset.yaml must declare nc: {num_classes}")
     base = data.parent
     # Resolve the declared data root so a relative path still validates.
     root_line = next(
@@ -104,8 +107,13 @@ def check_dataset(data: Path) -> dict:
         raise TrainError("dataset.yaml missing a `path:` root")
     declared = root_line.split(":", 1)[1].strip()
     # Ultralytics writes either a bare path, a quoted path, or a JSON string.
-    if declared[:1] in ("'", '"'):
-        declared = declared.strip("'\"")
+    if declared.startswith('"'):
+        try:
+            declared = json.loads(declared)
+        except json.JSONDecodeError as exc:
+            raise TrainError("Invalid quoted dataset root") from exc
+    elif declared.startswith("'"):
+        declared = declared.strip("'")
     elif declared.startswith("={"):
         raise TrainError("Unsupported multi-key dataset root mapping")
     if not declared:
@@ -151,8 +159,13 @@ def check_dataset(data: Path) -> dict:
             "dataset.yaml changed after the dataset was built; the manifest no "
             "longer describes this configuration"
         )
-    if manifest.get("model_classes") != 10:
-        raise TrainError("manifest does not describe a ten-class dataset")
+    if manifest.get("model_classes") != num_classes:
+        raise TrainError(f"manifest does not describe a {num_classes}-class dataset")
+    if num_classes == 34:
+        names = list(CLASS_NAMES_BY_COUNT[34])
+        names_block = "names:\n" + "".join(f"  {i}: {name}\n" for i, name in enumerate(names))
+        if manifest.get("class_names_ordered") != names or not text.endswith(names_block):
+            raise TrainError("dataset.yaml and manifest must use the official HaGRIDv2 class order")
     recorded_split = manifest.get("by_split") or {}
     for split, n in counts.items():
         if recorded_split.get(split) != n:
@@ -245,7 +258,7 @@ def environment_snapshot() -> dict:
 
 
 def load_model(yaml_path: Path | None = None, weights: Path | None = None):
-    """Build a scratch nc=10 net or load an explicit checkpoint.
+    """Build a scratch net or load an explicit checkpoint.
 
     Requires the ESPDet custom head to be registered before any YOLO build or
     checkpoint load; otherwise the pinned architecture cannot be resolved.
@@ -266,13 +279,16 @@ def load_model(yaml_path: Path | None = None, weights: Path | None = None):
     return YOLO(str(yaml_path))
 
 
-def assert_scratch(net) -> int:
-    """Refuse an implicit pretrained start."""
+def check_model_classes(net, num_classes: int, *, checkpoint: bool = False) -> int:
     model = getattr(net, "model", None)
     yaml = getattr(model, "yaml", {}) or {}
     nc = int(yaml.get("nc", -1))
-    if nc != 10:
-        raise TrainError(f"Scratch network has nc={nc}, expected 10")
+    if nc != num_classes:
+        raise TrainError(f"Model has nc={nc}, expected {num_classes}")
+    if checkpoint and num_classes == 34:
+        expected = dict(enumerate(CLASS_NAMES_BY_COUNT[34]))
+        if net.names != expected:
+            raise TrainError("Checkpoint does not use the official HaGRIDv2 class order")
     return nc
 
 
@@ -389,11 +405,11 @@ def run_probe(args) -> dict:
     ``experimental=True``. A formal `train` run may not.
     """
     upstream_sha = check_upstream()
-    dataset = check_dataset(args.data)
+    dataset = check_dataset(args.data, args.num_classes)
     require_training_clearance(dataset, experimental=True)
     scratch_yaml = args.model_yaml
     model = load_model(yaml_path=scratch_yaml)
-    nc = assert_scratch(model)
+    nc = check_model_classes(model, args.num_classes)
 
     _prepare_run_dir(args.run_dir)
     record = {
@@ -412,7 +428,7 @@ def run_probe(args) -> dict:
     }
     started = time.time()
     try:
-        result = model.train(epochs=1, **_common_kwargs(args))
+        result = model.train(epochs=args.epochs, **_common_kwargs(args))
     except Exception as exc:  # noqa: BLE001 - evidence must capture the failure
         record["status"] = "FAILED"
         record["error_type"] = type(exc).__name__
@@ -422,7 +438,7 @@ def run_probe(args) -> dict:
         raise
     record["status"] = "COMPLETED"
     record["duration_s"] = round(time.time() - started, 2)
-    record["epochs_requested"] = 1
+    record["epochs_requested"] = args.epochs
     actual_save_dir = str(getattr(result, "save_dir", args.run_dir))
     _verify_save_dir(actual_save_dir, args.run_dir)
     record["save_dir"] = actual_save_dir
@@ -451,11 +467,11 @@ def run_train(args) -> dict:
             "implicit or explicit pretrained start; use a documented fine-tune entry."
         )
     upstream_sha = check_upstream()
-    dataset = check_dataset(args.data)
-    # Formal training needs signed-off data, not merely ten class folders.
+    dataset = check_dataset(args.data, args.num_classes)
+    # 正式训练沿用人工 QA 和研究用途签核。
     require_training_clearance(dataset, experimental=False)
     model = load_model(yaml_path=args.model_yaml)
-    nc = assert_scratch(model)
+    nc = check_model_classes(model, args.num_classes)
 
     _prepare_run_dir(args.run_dir)
     record = {
@@ -524,11 +540,13 @@ def run_train(args) -> dict:
 
 def run_eval(args) -> dict:
     upstream_sha = check_upstream()
-    dataset = check_dataset(args.data)
+    dataset = check_dataset(args.data, args.num_classes)
     model = load_model(weights=args.weights)
+    nc = check_model_classes(model, args.num_classes, checkpoint=True)
     record = {
         "schema_version": 1,
         "kind": "p2_fp32_holdout_eval",
+        "num_classes": nc,
         "status": "STARTED",
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "weights": str(args.weights),
@@ -587,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def shared(p):
         p.add_argument("--data", type=Path, required=True, help="P1-approved dataset.yaml")
+        p.add_argument("--num-classes", type=int, choices=(10, 34), default=10)
         p.add_argument("--imgsz", type=int, default=224)
         p.add_argument("--batch", type=int, default=8)
         p.add_argument("--workers", type=int, default=4, help="训练/独立 eval 加载进程数")
@@ -608,6 +627,8 @@ def build_parser() -> argparse.ArgumentParser:
     shared(p_probe)
     p_probe.add_argument("--model-yaml", type=Path, required=True)
     p_probe.add_argument("--run-dir", type=Path, required=True)
+    p_probe.add_argument("--epochs", type=int, default=1,
+                         help="bounded experimental Demo epochs; does not clear formal P1 gate")
 
     p_train = sub.add_parser("train", help="scratch training run (P2-02/03)")
     shared(p_train)

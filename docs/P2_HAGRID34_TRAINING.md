@@ -12,7 +12,19 @@ RTX 4080 上的全量 34 类内部 Preview 已从随机权重跑完 **200/200 �
 - **配置：**输入 `224×224`，batch `8`，SGD，FP32，训练 / 验证 workers `4/2`、prefetch `2/1`。复用十类长训的 PyTorch `2.2.0`、CUDA `12.1` 和已打加载补丁的 Ultralytics `8.4.0`。
 - **第 200 轮验证集：**Precision `96.31%`、Recall `92.50%`、mAP50 `97.32%`、mAP50–95 `78.22%`。这些不是独立测试集或板卡结果。
 
-**内部 Preview 预训练权重：**使用本地 `runs/p2-hagrid34-full-200-local-copy/weights/best.pt`，SHA256 为 `4ada1d57b8198b92879bc0709c9c1e9f04420ebf7ac0a047af95f59cd7d5ce2a`。`last.pt`、模型 YAML、`results.csv`、`args.yaml`、`p2_evidence.json` 和压缩后的完整日志也在同一运行目录。权重与原始记录不上传到公开仓库。
+**预训练权重：**本次 `best.pt` 已作为预发布上传到 GitHub Release，可直接下载：
+
+```bash
+gh release download hagrid34-preview-20261201 \
+  --repo DenisZheng/esp32s3-gesture-recognition \
+  --pattern best.pt
+```
+
+下载地址 `https://github.com/DenisZheng/esp32s3-gesture-recognition/releases/download/hagrid34-preview-20261201/best.pt`，大小 **1,021,006 字节**，SHA256 `4ada1d57b8198b92879bc0709c9c1e9f04420ebf7ac0a047af95f59cd7d5ce2a`。发布后重新下载核对过哈希，公开链接返回 `200`。
+
+权重不进 Git，`last.pt`、模型 YAML、`results.csv`、`args.yaml`、`p2_evidence.json` 和压缩后的完整日志仍只在本地忽略目录 `runs/p2-hagrid34-full-200-local-copy/`。只发布经过哈希核对的这一份 `best.pt`；数据、日志和单体超过 1 MiB 的大文件仍由仓库策略拦截。
+
+该权重仅供内部 Preview 评估：34 类 P3 导出、量化和 CoreS3 验收均未完成，详细边界见 [第三方与授权清单](THIRD_PARTY.md)。
 
 ## 准备数据和审核
 

@@ -14,7 +14,7 @@
 
 ## Policy
 
-1. Do not upload third-party HaGRID image bytes, raw individual annotations/subject IDs, checkpoint files (`.pt`, `.onnx`, `.espdl`), or personal test media to GitHub.
+1. Do not upload third-party HaGRID image bytes, raw individual annotations/subject IDs, checkpoint files (`.pt`, `.onnx`, `.espdl`), or personal test media to GitHub. **Single recorded exception:** the hash-verified 34-class `best.pt` was published as a GitHub Release asset `hagrid34-preview-20261201` by explicit owner decision on 2026-12-02, with the training provenance and open limitations stated in the release notes. New checkpoints still need the same explicit decision; nothing is uploaded automatically.
 2. Do not imply that self-trained weights are automatically independent of AGPL or dataset terms. Derivative model licensing and output rights can be context-dependent; request qualified counsel for commercial use.
 3. Before P1 licensed subset download, consult the **verified** exact HaGRID custom PDF and preserve its SHA256 in a signed internal research-use record. Source text was audited on 2026-10-20, but owner authorization and commercial clearance have **not** been signed. See [license audit](HAGRID_LICENSE_AUDIT.md).
 4. When any code is adapted from AGPL/MIT/Apache upstream, preserve source provenance and file-level notices, comply with the actual license and track changes. A Git submodule/pin does not remove compliance duties.

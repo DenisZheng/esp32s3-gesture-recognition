@@ -8,7 +8,6 @@ runner, and adding one just for these checks would widen the supply-chain
 surface of the gate. Synthetic data only; no HaGRID media is read.
 """
 import importlib.util
-import json
 import sys
 import tempfile
 import unittest
@@ -18,44 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def _load_module(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+class DatasetAuthorisationTests(unittest.TestCase):
+    def test_missing_license_aborts_before_preflight(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts import p1_v2_local
+        from scripts.hagrid_p1 import PreparationError
 
-
-class PrefetchAuthorisationTests(unittest.TestCase):
-    """P0-1: warming the cache must not bypass the licence gate."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.pf = _load_module("_pf_under_test", ROOT / "_prefetch_all.py")
-
-    def test_missing_acks_abort_before_any_data_access(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            missing = Path(tmp) / "absent.json"
-            with self.assertRaises(SystemExit) as ctx:
-                self.pf.require_owner_approvals(missing, missing)
-            self.assertIn("licen", str(ctx.exception).lower())
-
-    def test_invalid_mapping_ack_aborts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            lic = tmp / "lic.json"
-            lic.write_text(json.dumps({
-                "reviewer": "synthetic",
-                "reviewed_on": "2026-10-26",
-                "license_pdf_sha256":
-                    "14f4845e9c8d3de875cbac4139491da368ab1040a7f565e02894477279134d22",
-                "permitted_scope": "research_only",
-                "accept_terms": True,
-            }), encoding="utf-8")
-            bad = tmp / "map.json"
-            bad.write_text(json.dumps({"reviewer": "", "classes": []}), encoding="utf-8")
-            with self.assertRaises(SystemExit) as ctx:
-                self.pf.require_owner_approvals(lic, bad)
-            self.assertIn("mapping", str(ctx.exception).lower())
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            "os.environ", {"CI": "false", "GITHUB_ACTIONS": "false"}
+        ), patch.object(p1_v2_local, "check") as check:
+            with self.assertRaises(PreparationError):
+                p1_v2_local.build(SimpleNamespace(license_ack=Path(tmp) / "missing.json"))
+            check.assert_not_called()
 
 
 class DatasetManifestTests(unittest.TestCase):
@@ -106,7 +80,7 @@ class OnnxExportTests(unittest.TestCase):
     def test_export_validates_shapes_and_weights(self):
         src = (ROOT / "scripts/p3_eval.py").read_text(encoding="utf-8")
         self.assertIn("output_shapes", src)
-        self.assertIn("EXPECTED_SHAPES", src)
+        self.assertIn("_expected_output_shapes(args.imgsz, args.num_classes)", src)
         self.assertIn("staged checkpoint", src)
         self.assertIn('"weights_sha256": source_sha', src)
 
@@ -117,27 +91,18 @@ class OnnxExportTests(unittest.TestCase):
         self.assertIn("ONNX exposes", src)
 
 
-class CacheIntegrityTests(unittest.TestCase):
-    """P1: a truncated cache file must not count as downloaded."""
+class LocalImageIntegrityTests(unittest.TestCase):
+    def test_truncated_jpeg_is_rejected(self):
+        from scripts.p1_dataset_sources import LocalImages, SourceError
 
-    @classmethod
-    def setUpClass(cls):
-        cls.pf = _load_module("_pf_cache_test", ROOT / "_prefetch_all.py")
-
-    def test_jpeg_structure_probe(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            good = tmp / "good.jpg"
-            good.write_bytes(b"\xff\xd8\xff" + b"x" * 100 + b"\xff\xd9")
-            truncated = tmp / "truncated.jpg"
-            truncated.write_bytes(b"\xff\xd8\xff" + b"x" * 100)
-            empty = tmp / "empty.jpg"
-            empty.write_bytes(b"")
-
-            self.assertTrue(self.pf._cache_entry_ok(good))
-            self.assertFalse(self.pf._cache_entry_ok(truncated))
-            self.assertFalse(self.pf._cache_entry_ok(empty))
-            self.assertFalse(self.pf._cache_entry_ok(tmp / "absent.jpg"))
+            root = Path(tmp)
+            (root / "one").mkdir()
+            images = LocalImages("local-dir", root)
+            for raw in (b"", b"\xff\xd8\xff" + b"x" * 100):
+                (root / "one/sample.jpg").write_bytes(raw)
+                with self.assertRaises(SourceError):
+                    images.get("one", "sample")
 
 
 class V2DecodeTests(unittest.TestCase):

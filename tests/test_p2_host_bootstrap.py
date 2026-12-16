@@ -42,17 +42,17 @@ class HostDoctorTests(unittest.TestCase):
 
     def test_plan_offline_and_not_a_training_claim(self):
         a = host.offline_plan()
-        self.assertEqual(a["classes"], 10)
+        self.assertEqual(a["classes"], 34)
         self.assertEqual(a["input_hw"], [224, 224])
         self.assertFalse(a["downloads_or_training_started"])
-        self.assertEqual(a["p1_real_data_and_license_gate"], "PENDING")
+        self.assertEqual(a["p1_real_data_and_license_gate"], "NOT_CHECKED_BY_HOST_DOCTOR")
 
     def test_gpu_candidate_host_can_attempt_synthetic_model_smoke(self):
         result = self.review()
         self.assertTrue(result["host_prerequisites_ready"])
         self.assertEqual(result["status"], "HOST_PREREQUISITES_READY_FOR_SYNTHETIC_SMOKE")
         self.assertFalse(result["real_training_authorized"])
-        self.assertEqual(result["model_output_classes"], 10)
+        self.assertEqual(result["model_output_classes"], 34)
 
     def test_cpu_only_can_run_smoke_but_not_cuda_training(self):
         cpu = dict(self.gpu, cuda_available=False, vram_gib=None)
@@ -111,29 +111,29 @@ class HostDoctorTests(unittest.TestCase):
 class SyntheticGraphContractTests(unittest.TestCase):
     def test_plan_does_not_run_training(self):
         out = graph.offline_plan()
-        self.assertEqual(out["num_classes"], 10)
+        self.assertEqual(out["num_classes"], 34)
         self.assertEqual(out["input_shape"], [1, 3, 224, 224])
         self.assertFalse(out["real_dataset_accessed"])
         self.assertFalse(out["p2_training_started"])
 
-    def test_three_expected_ten_class_feature_maps(self):
+    def test_three_expected_34_class_feature_maps(self):
         fake = [
-            SimpleNamespace(shape=(1, 14, 28, 28)),
-            SimpleNamespace(shape=(1, 14, 14, 14)),
-            SimpleNamespace(shape=(1, 14, 7, 7)),
+            SimpleNamespace(shape=(1, 38, 28, 28)),
+            SimpleNamespace(shape=(1, 38, 14, 14)),
+            SimpleNamespace(shape=(1, 38, 7, 7)),
         ]
         self.assertEqual(graph.check_shapes(fake), [list(x.shape) for x in fake])
 
-    def test_reject_single_class_and_eleven_class_graph(self):
-        for channels in (5, 15):
+    def test_reject_wrong_class_graph(self):
+        for channels in (5, 14, 15):
             fake = [SimpleNamespace(shape=(1, channels, *hw)) for hw in graph.STAGE_SIZES]
             with self.assertRaises(graph.GraphSmokeError):
                 graph.check_shapes(fake)
 
-    def test_ultralytics_84_training_dict_has_ten_class_aggregates(self):
+    def test_ultralytics_84_training_dict_has_34_class_aggregates(self):
         pred = {
             "boxes": SimpleNamespace(shape=(1, 4, 1029)),
-            "scores": SimpleNamespace(shape=(1, 10, 1029)),
+            "scores": SimpleNamespace(shape=(1, 34, 1029)),
             "feats": [
                 SimpleNamespace(shape=(1, 48, 28, 28)),
                 SimpleNamespace(shape=(1, 64, 14, 14)),
@@ -142,8 +142,8 @@ class SyntheticGraphContractTests(unittest.TestCase):
         }
         self.assertEqual(len(graph.inspect_training_dictionary(pred)), 3)
 
-    def test_reject_training_dict_if_only_one_or_eleven_class_scores(self):
-        for channel in (1, 11):
+    def test_reject_training_dict_with_wrong_score_count(self):
+        for channel in (1, 10, 11):
             pred = {
                 "boxes": SimpleNamespace(shape=(1, 4, 1029)),
                 "scores": SimpleNamespace(shape=(1, channel, 1029)),
@@ -159,7 +159,7 @@ class SyntheticGraphContractTests(unittest.TestCase):
     def test_reject_training_dict_missing_feature_scales(self):
         pred = {
             "boxes": SimpleNamespace(shape=(1, 4, 1029)),
-            "scores": SimpleNamespace(shape=(1, 10, 1029)),
+            "scores": SimpleNamespace(shape=(1, 34, 1029)),
             "feats": [SimpleNamespace(shape=(1, 48, 28, 28))],
         }
         with self.assertRaises(graph.GraphSmokeError):
@@ -167,7 +167,7 @@ class SyntheticGraphContractTests(unittest.TestCase):
 
     def test_graph_rejects_wrong_number_of_stages(self):
         with self.assertRaises(graph.GraphSmokeError):
-            graph.check_shapes([SimpleNamespace(shape=(1, 14, 28, 28))])
+            graph.check_shapes([SimpleNamespace(shape=(1, 38, 28, 28))])
         with self.assertRaises(graph.GraphSmokeError):
             graph.check_shapes({})
 
@@ -190,7 +190,7 @@ class SyntheticGraphContractTests(unittest.TestCase):
                 with patch("scripts.p2_graph_smoke._git_head", return_value="a"*40):
                     cfg, sha = graph.validate_upstream(root)
             self.assertEqual(sha, "a"*40)
-            self.assertIn("nc: 10", cfg)
+            self.assertIn("nc: 34", cfg)
             self.assertIn("ESPDetect, [nc]", cfg)
 
 

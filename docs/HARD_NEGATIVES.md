@@ -1,4 +1,6 @@
-# P1-05 — Ten-class gesture recognition with reviewed hard negatives
+# 历史归档：P1-05 — Ten-class gesture recognition with reviewed hard negatives
+
+> 以下是旧十类模型的设计与操作记录，所列审核入口和映射模板已停用。现行 34 类使用[官方编号](DATA_POLICY.md)和[本地数据审核流程](P1_DATA_TOOLING.md)。
 
 **Status: policy and synthetic tests implemented; real HaGRID images and owner signoffs still PENDING.**
 
@@ -29,7 +31,7 @@ The [ESP-DL v3.3.14 official gesture figure](https://github.com/espressif/esp-dl
 
 1. **HaGRID custom license**: owner's signed research-only acceptance of the *verified* non-CC custom PDF and its SHA256, stored only in ignored `data/reviews/hagrid-license-ack.json`. This is NOT commercial/legal clearance.
 2. **Ten target mappings**: privately signed licensed-image visual check of each mapping, especially `two_up`/`peace` and `palm`/`stop`; stored in `data/reviews/hagrid-mapping-ack.json`.
-3. **Optional hard negatives**: a separately signed, private file `data/reviews/p1-hard-negative-ack.json` that records reviewer, real review date, **SHA256 of the exact committed source policy JSON**, and the exact approved subset of the seven reviewable sources. Each entry needs valid image review, checked physical-hand boxes, explicit approval and positive sample count. See deliberately *unsigned* [example](templates/p1-hard-negative-ack.example.json).
+3. **Optional hard negatives**: a separately signed, private file `data/reviews/p1-hard-negative-ack.json` that records reviewer, real review date, **SHA256 of the exact committed source policy JSON**, and the exact approved subset of the seven reviewable sources. Each entry needs valid image review, checked physical-hand boxes, explicit approval and positive sample count. See deliberately *unsigned* `templates/p1-hard-negative-ack.example.json` (retired).
 
 If a policy file changes, its SHA256 changes and all old negative approvals become **invalid**. No method accepts `peace` or compound classes as class-7 negatives in this policy version, even with a forged approval entry.
 

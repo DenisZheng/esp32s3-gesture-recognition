@@ -26,17 +26,17 @@ from pathlib import Path
 
 from scripts.data_contract import SOURCE_TO_INDEX
 from scripts.hagrid_policy import OFFICIAL_SOURCES
-from scripts.hagrid_p1 import PreparationError, ROOT, SPLITS, _approval
+from scripts.hagrid_p1 import PreparationError, ROOT, SPLITS, validate_license
 
 URL = ("https://rndml-team-cv.obs.ru-moscow-1.hc.sbercloud.ru/datasets/"
        "hagrid_v2/annotations_with_landmarks/annotations.zip")
 ARCHIVE_BYTES = 719_041_314  # Verified official HEAD/Content-Range 2026-10-20
 SOURCE_COMMIT = "cade4dd4ba162832ef2b62b92d89d4d7a2dc2b75"
 TAIL_BYTES = 65_536
-ENTRY_PATTERN = re.compile(r"^annotations/(train|val|test)/([a-z_]+)\.json$")
+ENTRY_PATTERN = re.compile(r"^annotations/(train|val|test)/([a-z0-9_]+)\.json$")
 RANGE_PATTERN = re.compile(r"^bytes (\d+)-(\d+)/(\d+)$")
 MAX_COMPRESSED = 24 * 1024 * 1024
-MAX_UNCOMPRESSED = 120 * 1024 * 1024
+MAX_UNCOMPRESSED = 256 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -214,7 +214,7 @@ def extract(sources: tuple[str, ...], splits: tuple[str, ...], output: Path,
             license_ack: Path, max_transfer_mib: int) -> dict:
     if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CI") == "true":
         raise PreparationError("Real HaGRID annotation extraction is forbidden in CI")
-    _approval(license_ack, "license")
+    validate_license(license_ack)
     if not (1 <= max_transfer_mib <= 256):
         raise PreparationError("Invalid requested byte budget")
     output = output.resolve()

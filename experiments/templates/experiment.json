@@ -12,7 +12,7 @@
   "os_python_cuda_versions": null,
   "command": null,
   "input_resolution": [224, 224],
-  "num_classes": 10,
+  "num_classes": 34,
   "scratch_initialized": null,
   "metrics": {
     "loss": null,

@@ -1,4 +1,6 @@
-# P1-05 — Ten-class HaGRIDv2 dataset preparation: auto or manual (Linux)
+# 历史归档：P1-05 — Ten-class HaGRIDv2 dataset preparation: auto or manual (Linux)
+
+> 以下是旧十类模型的设计与操作记录，所列审核入口和映射模板已停用。现行 34 类使用[官方编号](DATA_POLICY.md)和[本地数据审核流程](P1_DATA_TOOLING.md)。
 
 **Code implemented / synthetic CI only. Real licensed data, owner signoff and P1 PASS are still PENDING.**
 
@@ -17,7 +19,7 @@ This is a **dataset-builder**, not a training launcher. It produces a ten-class 
     data/reviews/hagrid-license-ack.json
     data/reviews/hagrid-mapping-ack.json
 
-Use [unsigned license template](templates/p1-license-ack.example.json) and [unsigned mapping template](templates/p1-mapping-ack.example.json) only after reading the actual source terms and comparing permitted samples. Merely copying example fields is NOT genuine permission. Custom HaGRID research terms are **not commercial/model-weight privacy clearance**; [Issue #2](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/2) remains open until real human signoff.
+Use [unsigned license template](templates/p1-license-ack.example.json) and `templates/p1-mapping-ack.example.json` (retired) only after reading the actual source terms and comparing permitted samples. Merely copying example fields is NOT genuine permission. Custom HaGRID research terms are **not commercial/model-weight privacy clearance**; [Issue #2](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/2) remains open until real human signoff.
 
 Private data must remain in ignored `data/` or another private machine location. Public GitHub CI explicitly blocks **all three** real-data build modes. Synthetic tests use invented JPEG-like bytes and invented subject IDs only.
 

@@ -1,4 +1,6 @@
-# Class semantics — review required before P1 PASS
+# 历史归档：Class semantics — review required before P1 PASS
+
+> 以下是旧十类模型的设计与操作记录，所列审核入口和映射模板已停用。现行 34 类使用[官方编号](DATA_POLICY.md)和[本地数据审核流程](P1_DATA_TOOLING.md)。
 
 Canonical source of truth: `configs/classes.json`; generated/training YAML must agree exactly.
 

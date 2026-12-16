@@ -1,10 +1,10 @@
-# P2-00 — Local GPU training environment (NOT actual P2 training)
+# 34 类主机准备：独立 Python 环境
 
-**Purpose:** prepare a reproducible host for future **one-model ESPDet-Pico / 224×224 / 10-class** scratch training. The ESP32-S3 device only runs the quantized `.espdl` model later. **P1 real-image mapping, custom HaGRID license acceptance and dataset QA remain BLOCKED; P2 full training is NOT authorized.**
+推荐先看 [Docker 训练环境](ENVIRONMENT.md)。以下是 Linux 或 WSL2 备用安装方法，需在独立虚拟环境中验证。
 
 ## Recommended hardware and operating system
 
-For a Windows workstation with an NVIDIA GPU, prefer **WSL2 Ubuntu 22.04 + Python 3.10 virtualenv**. Native Linux with NVIDIA CUDA is equally suitable. If the local GPU is missing or its VRAM is too small, use a rented GPU Linux machine. Around **8 GiB of GPU VRAM or more** is a useful starting point, not a proven minimum; actual ESPDet-10 memory use must be measured with small batches. macOS Apple Silicon MPS is an experimental alternative, not the primary validated training stack.
+For a Windows workstation with an NVIDIA GPU, prefer **WSL2 Ubuntu 22.04 + Python 3.10 virtualenv**. Native Linux with NVIDIA CUDA is equally suitable. If the local GPU is missing or its VRAM is too small, use a rented GPU Linux machine. Around **8 GiB of GPU VRAM or more** is a useful starting point, not a proven minimum; actual ESPDet-Pico memory use must be measured with small batches. macOS Apple Silicon MPS is an experimental alternative, not the primary validated training stack.
 
 You do **not** need to install ESP-IDF, connect the CoreS3, or flash the board for PC model training. A PyTorch CUDA wheel includes the matching CUDA runtime libraries, but your **NVIDIA host driver** still must support it.
 
@@ -49,6 +49,7 @@ The repository's [candidate constraints](../requirements/p2-candidate-constraint
     python -m pip install -c requirements/p2-candidate-constraints.txt \
       ultralytics==8.4.0 opencv-python==4.11.0.86
     python -m pip check
+    python scripts/apply_ultralytics_patch.py
 
 For a **CPU-only compatibility smoke**, use `https://download.pytorch.org/whl/cpu` instead of the CUDA 12.1 index. Never confuse a CPU-only PyTorch install with a CUDA training-ready host.
 
@@ -60,12 +61,12 @@ If your driver/newer graphics card needs a newer Torch/CUDA wheel, do not silent
 
 The command checks out Git commit `28de5902a357d99dd9a5db0f52905255641c5a78` under ignored `external/esp-detection/`. It downloads source code, **not HaGRID or pretrained model weights**. Note the [ESP-Detection/Ultralytics license obligations](THIRD_PARTY.md) before commercial deployment.
 
-## Local prerequisites and synthetic ten-class model smoke
+## 34 类模型检查
 
     python -m scripts.p2_host_doctor check --strict --require-cuda
     python -m scripts.p2_graph_smoke run --device cuda
 
-On a CPU-only test machine, remove `--require-cuda` and use `--device cpu`. The first tool checks Python version, packages, the pinned source checkout, `reg_max` constructor signature and GPU availability; the second uses `YOLO(temp-generated nc=10 YAML)`, **random initial weights**, a synthetic random tensor of shape `[1,3,224,224]`, and a finite backward+SGD step on a **synthetic mathematical objective**. It expects raw training feature maps `[1,14,28,28]`, `[1,14,14,14]`, `[1,14,7,7]` (4 box channels + 10 classes). The code restores the Ultralytics parser afterwards, does not download HaGRID photos or pretrained weights and writes no model checkpoint. **This is a host API compatibility test, not proper YOLO detection training or proof of accuracy.**
+仅检查 CPU 时省略 `--require-cuda` 并指定 `--device cpu`。脚本核对源码、包、`reg_max` 和设备。随机输入为 `[1,3,224,224]`，三个尺度的框和类别通道合计 38。只执行合成目标的反向传播和 SGD 步骤，不用真实数据，不保存模型。
 
 If the actual compatibility smoke fails, stop here and diagnose before installing or training on a GPU. A green offline unit test cannot substitute for the real Torch/Ultralytics source build.
 
@@ -75,20 +76,13 @@ Once your host passes, keep version evidence **locally, ignored by Git**:
     python -m pip freeze > runs/p2-host/pip-freeze.txt
     python -m pip check
 
-## Formal P1 -> P2 training gate still closed
+## 正式训练和历史对照
 
-Only after [Issue #2 license](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/2), [Issue #3 ten-class visual mapping](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/3) and [Issue #4 real-data review and subject-disjoint data](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/4) are approved may an actual training command run. Freeze the exact compatible package versions, CUDA/OS information, class mapping SHA, dataset manifest, split policy, random seed, optimizer and hyperparameters. Start with a bounded small-batch pilot, not upstream `epochs=1200,batch=128,device=cpu` defaults. Only real FP32 validation can establish hand/gesture accuracy; P3 ONNX/ESP-PPQ and P4 CoreS3 hardware acceptance are separate later milestones.
+在实际训练环境中完成[数据签核](P2_HAGRID34_TRAINING.md)，记录软件版本、配置和模型哈希。真实 34 类训练环境见 [upstreams.lock.json](../upstreams.lock.json)。
 
-
-## Verified public CPU graph compatibility — 2026-10-21
-
-In [GitHub Actions](https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39523052733), the exact pinned ESP-Detection source and **Python 3.10.22, torch 2.2.0+cpu, torchvision 0.17.0+cpu, numpy 1.24.4, Ultralytics 8.4.0 and OpenCV 4.11.0.86** passed `python -m pip check` and `python -m scripts.p2_graph_smoke run --device cpu`.
-
-**Actual evidence:** ten-class scratch ESPDet-Pico network instantiated; stage tensor shapes `(1,14,28,28)`, `(1,14,14,14)`, `(1,14,7,7)`; custom gesture-class head received **42 finite-gradient parameter tensors**; synthetic backward and SGD step succeeded. The changed Ultralytics 8.4 output dictionary (`boxes/scores/feats`) was explicitly handled, without patching third-party dependencies. No JPGs, annotations, pretrained weights or checkpoint were used.
-
-This supports a *CPU-verified compatibility baseline* for setting up your host. **NVIDIA CUDA on the owner's PC, a real detection training loss, and real licensed dataset training are not verified.** The candidate constraint file stays named `candidate` until these later gates pass.
+[2026-10-21 的 CPU 工作流](https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39523052733)是旧模型历史记录，曾观察到 42 个分类头参数张量获得有限梯度。手动工作流现已切换为 34 类，旧日志不作为本次图检查结果。
 
 
 ## Existing Linux/GTX1060 with prior SCRFD Docker deployment — use this instead of WSL2
 
-If you already have Linux, a **GTX1060 6GiB (sm_61), 32GiB system RAM**, and a verified NVIDIA Container Toolkit from SCRFD training, prefer the [**separate GTX1060 Docker host guide**](P2_GTX1060_DOCKER.md). **Do not install WSL2** or alter the old PyTorch1.8/CUDA11.1/MMCV training image. Use the published PyTorch2.2/CUDA12.1 image isolated from old SCRFD, check actual GPU matrix+conv gradient and then run the existing scratch nc10 graph CUDA smoke. The helper does not start genuine training or access HaGRID. Starting batch 4 / workers 2 is a **later unmeasured candidate**, after licensed P1 acceptance only.
+GTX 1060 6 GiB 的独立 Docker 环境见[备用主机说明](P2_GTX1060_DOCKER.md)，不要修改或复用 SCRFD 训练镜像。

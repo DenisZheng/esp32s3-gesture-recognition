@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
 """P1-05 private, bounded HaGRIDv2 sources: local folders, ZIPs or HTTP Range.
 
-The same ten-class dataset builder uses these accessors; no whole 40GB image
-archive is extracted. Remote JPEG cache is resumable by exact CRC+byte length,
-and both raw data and cache are PRIVATE (ignored data/, NEVER GitHub CI).
+训练用解压后的本地目录。ZIP 和 Range 仅用于独立检查，远端只读取已锁定索引的来源。
 """
 from __future__ import annotations
 
 import concurrent.futures
-import hashlib
 import http.client
-import json
 import os
 import random
 import re
@@ -159,15 +155,16 @@ def _safe_local(path: Path, root: Path) -> Path:
 
 
 class LocalAnnotations:
-    def __init__(self, mode: str, root: Path):
+    def __init__(self, mode: str, root: Path, *, sources: tuple[str, ...] = SOURCES):
         self.mode = mode
         self.root = root
+        self.sources = sources
         self.archive = _open_archive(root) if mode == "local-zip" else None
         if self.archive is None and (root.is_symlink() or not root.is_dir()):
             raise SourceError("Local annotation folder missing/symlinked")
 
     def get(self, split: str, source: str) -> bytes:
-        if split not in SPLITS or source not in SOURCES:
+        if split not in SPLITS or source not in self.sources:
             raise SourceError("Unknown split or gesture annotation")
         if self.archive:
             paths = (f"annotations/{split}/{source}.json", f"{split}/{source}.json",
@@ -235,7 +232,7 @@ def _atomic_private_write(path: Path, data: bytes):
         prefix=".p1-fetch-", suffix=".tmp", dir=path.parent, delete=False
     ) as handle:
         temp = Path(handle.name)
-        os.fchmod(handle.fileno(), 0o600)
+        os.fchmod(handle.fileno(), 0o600) if hasattr(os, "fchmod") else os.chmod(temp, 0o600)
         try:
             handle.write(data)
             handle.flush()
@@ -252,8 +249,9 @@ def _atomic_private_write(path: Path, data: bytes):
 
 
 class LocalImages:
-    def __init__(self, mode: str, root: Path):
+    def __init__(self, mode: str, root: Path, *, sources: tuple[str, ...] = SOURCES):
         self.mode, self.root = mode, root
+        self.sources = sources
         self.archives = {}
         self.index = {}
         if mode == "local-dir" and (root.is_symlink() or not root.is_dir()):
@@ -264,8 +262,8 @@ class LocalImages:
     def _index(self, source: str) -> dict[str, str]:
         if source in self.index:
             return self.index[source]
-        if source not in SOURCES:
-            raise SourceError("Only ten currently approved candidate source categories")
+        if source not in self.sources:
+            raise SourceError("Unknown HaGRIDv2 source")
         archive = _open_archive(self.root / (source + ".zip"))
         seen = {}
         for item in archive.infolist():
@@ -295,7 +293,7 @@ class LocalImages:
         return seen
 
     def has(self, source: str, stem: str) -> bool:
-        if source not in SOURCES or not STEM.fullmatch(stem):
+        if source not in self.sources or not STEM.fullmatch(stem):
             return False
         if self.mode == "local-zip":
             return stem in self._index(source)
@@ -439,8 +437,8 @@ class RemoteImages:
     def _load(self, source: str):
         if source in self.index:
             return
-        if source not in SOURCES:
-            raise SourceError("Remote source is not one of the ten output candidate sources")
+        if source not in imagezip.IMAGE_URLS:
+            raise SourceError("Remote source has no pinned archive index")
         net = MeteredHTTPRange(
             imagezip.IMAGE_URLS[source], imagezip.PINNED_SIZES[source],
             self.budget,
@@ -452,7 +450,7 @@ class RemoteImages:
         self.index[source], self.transport[source] = index, net
 
     def has(self, source: str, stem: str) -> bool:
-        if source not in SOURCES or not STEM.fullmatch(stem):
+        if source not in imagezip.IMAGE_URLS or not STEM.fullmatch(stem):
             return False
         self._load(source)
         return stem in self.index[source]
@@ -482,11 +480,13 @@ class RemoteImages:
 
 
 def make_sources(mode: str, annotations: Path | None, images: Path | None,
-                 cache: Path | None, budget: ByteBudget):
+                 cache: Path | None, budget: ByteBudget, *,
+                 sources: tuple[str, ...] = SOURCES):
     if mode == "local-dir":
         if annotations is None or images is None:
             raise SourceError("local-dir requires annotation/image roots")
-        return LocalAnnotations(mode, annotations), LocalImages(mode, images)
+        return (LocalAnnotations(mode, annotations, sources=sources),
+                LocalImages(mode, images, sources=sources))
     if mode == "local-zip":
         if annotations is None or images is None:
             raise SourceError("local-zip requires annotation ZIP and folder of per-class ZIPs")

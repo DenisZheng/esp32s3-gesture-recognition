@@ -1,30 +1,23 @@
-# Development environments and reproducibility
+# 34 类复现环境
 
-## Host training/quantization (P2/P3; no environment executed yet)
+[训练记录](P2_HAGRID34_TRAINING.md)实测为 RTX 4080、Python 3.10.13、PyTorch 2.2.0、torchvision 0.17.0、CUDA 12.1、NumPy 1.24.4、OpenCV 4.11.0.86、Ultralytics 8.4.0。上游代码版本见 [upstreams.lock.json](../upstreams.lock.json)。
 
-- Upstream ESP-Detection suggests Python 3.8, `torch==2.2.0`, `torchvision==0.17.0`, `onnx==1.17.0`, `onnxsim==0.4.36`, `numpy==1.24.4`, `opencv-python==4.11.0.86`, `ultralytics>=8.3.112`, plus a floating GitHub ESP-PPQ dependency.
-- **Do not install the floating dependencies and claim reproducibility.** Clone the pinned ESP-Detection and ESP-PPQ revisions from `upstreams.lock.json`, find compatible Python/Ultralytics exact pins by actually running model instantiation + 10-class forward/backprop + ONNX export, record CUDA/OS/tool versions and freeze `pip` and hashes. This is a P2 prerequisite.
-- Stage P0 `python3 scripts/check_contract.py`, `scripts/check_repo_policy.py`, `python3 -m unittest` requires only Python 3.11 standard library and git. CI is intentionally CPU/offline, no GPU, full dataset or toolchain.
+## Linux Docker
 
-## Target firmware (P4)
+以下为准备步骤，需要独立的 NVIDIA Docker 环境。构建和拉取代码需要网络，脚本不下载 HaGRID 数据。
 
-- ESP-IDF 5.4.4 (resolved git SHA in lock).
-- ESP-DL v3.3.14 (resolved git SHA in lock); ensure the IDF Component Manager does not silently float `^3.1.3` to a newer version. Use exact registry version `3.3.14` or a pinned local path. The `v3.3.14` release tag resolves to commit `5acd1c9992af4afb0fa80c221a676982b11381b8`. A newer *future* release must enter via source-and-device compatibility-review PR, not floating ranges.
-- M5Stack CoreS3 ESP32-S3 with 8MB PSRAM; record exact BSP, camera sensor and clock/flash/PSRAM settings at P4.
-- Board video and fixed-image runs occur on user-controlled hardware, not GitHub Actions.
+```bash
+bash scripts/p2_docker_host.sh build
+bash scripts/p2_docker_host.sh source
+bash scripts/p2_docker_host.sh doctor
+bash scripts/p2_docker_host.sh smoke
+```
 
-## External dependencies
+- [P2 Dockerfile](../docker/Dockerfile.p2-espdet-cu121)自动应用[加载补丁](P2_ULTRALYTICS_PATCH.md)。新环境先检查自定义检测头能否完成 34 类合成图前向和反向。脚本的 `gpu` 子命令专门断言 GTX 1060 的 `sm_61`；RTX 4080 用容器内的 `python -m scripts.p2_cuda_probe run`。
+- 以上命令只准备环境。训练前让容器可读原图、标注及软链接目标，持久化 `data/` 和 `runs/`。包装脚本默认只挂载仓库。原图在仓库外时，另行只读挂载并保持路径一致。记录实际镜像 ID、GPU、共享内存和可用磁盘。
+- 进入训练容器后按[训练手册](P2_HAGRID34_TRAINING.md)执行。若用独立虚拟环境，见[主机安装说明](P2_HOST_SETUP.md)。本机无 GPU 也能运行合成单元测试。
+- P3 使用 `bash scripts/p3_docker_host.sh build` 构建派生镜像，额外安装 ONNX 1.17.0、onnxsim 0.4.36、ONNX Runtime 1.19.2。容器内执行 `python -m scripts.p3_eval`，导出和对照仍需同一版 ESP-Detection。
 
-`scripts/fetch_upstreams.py` clones exact Git refs into ignored `external/` on a developer workstation **on explicit invocation only**. It does not run in CI and does not download HaGRID dataset archives. Review license obligations before distributing any source-derived code or binaries.
+## 部署环境
 
-## Input-shape reproducibility
-
-Baseline model input **224x224x3** (complete scene). Official 128x128 MobileNetV2 operates on cropped hand ROI in the **two-model** reference and is not used here. Freeze the model input and preprocessor shape at each experiment; see [INPUT_RESOLUTION.md](INPUT_RESOLUTION.md).
-
-
-## P2-00 host bootstrapping (safe before P1 license signoff)
-
-Use the [P2_HOST_SETUP](P2_HOST_SETUP.md) instructions to install WSL2 Ubuntu/Linux NVIDIA GPU Python 3.10 and the exact **candidate** Torch/Torchvision/NumPy/Ultralytics packages under a venv. The pinned ESP-Detection custom head calls `Detect(nc=...,reg_max=1,ch=...)`, which **Ultralytics v8.3.112/v8.3.250 lacks**; v8.4.0 exposes this parameter. `scripts/p2_host_doctor.py` checks package versions, exact git HEAD, CUDA and API shape. `scripts/p2_graph_smoke.py` builds only a **random-weight** nc10 net and tests synthetic noise gradient; P2 real data/training and P3 conversion remain blocked by P1 human acceptance. The candidate file `requirements/p2-candidate-constraints.txt` does NOT claim a proven lock until a real compatibility smoke passes.
-
-
-**2026-10-21 CPU compatibility verified:** [source-only Actions run](https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39523052733) confirms Python3.10/Torch2.2.0+cpu/Torchvision0.17.0+cpu/Ultralytics8.4.0/NumPy1.24.4 can build actual pinned ESPDet-Pico `nc=10` and backpropagate a synthetic objective with 42 valid custom classification head gradients. This is better evidence than source inspection but **not** CUDA or actual YOLO detection-loss train acceptance. Version snapshot is recorded in `upstreams.lock.json`; GPU still requires local validation.
+量化在独立的 ESP-PPQ 工程执行，目标为 ESP32-S3 纯 W8A8。板卡为 M5Stack CoreS3，参考工具链为 ESP-IDF 5.4.4、ESP-DL v3.3.14。记录实际解析的依赖、BSP、模型 SHA256、摄像头配置和固件哈希。见[板端记录](../firmware/README.md)。

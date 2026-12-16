@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "num_classes": 10,
+  "num_classes": 34,
   "input_hw": [
     224,
     224
@@ -8,68 +8,178 @@
   "classes": [
     {
       "id": 0,
-      "name": "one",
-      "hagrid_source": "one",
-      "review": "pending"
+      "name": "grabbing",
+      "hagrid_source": "grabbing"
     },
     {
       "id": 1,
-      "name": "two",
-      "hagrid_source": "peace",
-      "review": "owner_visual_review_2026-10-22"
+      "name": "grip",
+      "hagrid_source": "grip"
     },
     {
       "id": 2,
-      "name": "three",
-      "hagrid_source": "three",
-      "review": "pending"
+      "name": "holy",
+      "hagrid_source": "holy"
     },
     {
       "id": 3,
-      "name": "four",
-      "hagrid_source": "four",
-      "review": "pending"
+      "name": "point",
+      "hagrid_source": "point"
     },
     {
       "id": 4,
-      "name": "five",
-      "hagrid_source": "palm",
-      "review": "pending_visual_confirmation"
+      "name": "call",
+      "hagrid_source": "call"
     },
     {
       "id": 5,
-      "name": "like",
-      "hagrid_source": "like",
-      "review": "pending"
+      "name": "three3",
+      "hagrid_source": "three3"
     },
     {
       "id": 6,
-      "name": "ok",
-      "hagrid_source": "ok",
-      "review": "pending"
+      "name": "timeout",
+      "hagrid_source": "timeout"
     },
     {
       "id": 7,
-      "name": "no_gesture",
-      "hagrid_source": "no_gesture",
-      "review": "pending"
+      "name": "xsign",
+      "hagrid_source": "xsign"
     },
     {
       "id": 8,
-      "name": "call",
-      "hagrid_source": "call",
-      "review": "pending"
+      "name": "hand_heart",
+      "hagrid_source": "hand_heart"
     },
     {
       "id": 9,
+      "name": "hand_heart2",
+      "hagrid_source": "hand_heart2"
+    },
+    {
+      "id": 10,
+      "name": "little_finger",
+      "hagrid_source": "little_finger"
+    },
+    {
+      "id": 11,
+      "name": "middle_finger",
+      "hagrid_source": "middle_finger"
+    },
+    {
+      "id": 12,
+      "name": "take_picture",
+      "hagrid_source": "take_picture"
+    },
+    {
+      "id": 13,
       "name": "dislike",
-      "hagrid_source": "dislike",
-      "review": "pending"
+      "hagrid_source": "dislike"
+    },
+    {
+      "id": 14,
+      "name": "fist",
+      "hagrid_source": "fist"
+    },
+    {
+      "id": 15,
+      "name": "four",
+      "hagrid_source": "four"
+    },
+    {
+      "id": 16,
+      "name": "like",
+      "hagrid_source": "like"
+    },
+    {
+      "id": 17,
+      "name": "mute",
+      "hagrid_source": "mute"
+    },
+    {
+      "id": 18,
+      "name": "ok",
+      "hagrid_source": "ok"
+    },
+    {
+      "id": 19,
+      "name": "one",
+      "hagrid_source": "one"
+    },
+    {
+      "id": 20,
+      "name": "palm",
+      "hagrid_source": "palm"
+    },
+    {
+      "id": 21,
+      "name": "peace",
+      "hagrid_source": "peace"
+    },
+    {
+      "id": 22,
+      "name": "peace_inverted",
+      "hagrid_source": "peace_inverted"
+    },
+    {
+      "id": 23,
+      "name": "rock",
+      "hagrid_source": "rock"
+    },
+    {
+      "id": 24,
+      "name": "stop",
+      "hagrid_source": "stop"
+    },
+    {
+      "id": 25,
+      "name": "stop_inverted",
+      "hagrid_source": "stop_inverted"
+    },
+    {
+      "id": 26,
+      "name": "three",
+      "hagrid_source": "three"
+    },
+    {
+      "id": 27,
+      "name": "three2",
+      "hagrid_source": "three2"
+    },
+    {
+      "id": 28,
+      "name": "two_up",
+      "hagrid_source": "two_up"
+    },
+    {
+      "id": 29,
+      "name": "two_up_inverted",
+      "hagrid_source": "two_up_inverted"
+    },
+    {
+      "id": 30,
+      "name": "three_gun",
+      "hagrid_source": "three_gun"
+    },
+    {
+      "id": 31,
+      "name": "thumb_index",
+      "hagrid_source": "thumb_index"
+    },
+    {
+      "id": 32,
+      "name": "thumb_index2",
+      "hagrid_source": "thumb_index2"
+    },
+    {
+      "id": 33,
+      "name": "no_gesture",
+      "hagrid_source": "no_gesture"
     }
   ],
   "negative_background_label": "no_hand",
   "negative_background_is_detection_class": false,
-  "two_hand_joint_box_allowed": false,
+  "two_hand_joint_box_allowed": true,
   "model_architecture": "ESPDet-Pico",
   "inference_model_count": 1,
   "input_type": "whole_camera_frame",

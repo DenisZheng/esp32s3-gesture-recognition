@@ -7,10 +7,12 @@
 - Active Ruleset: [Protect main](https://github.com/DenisZheng/esp32s3-gesture-recognition/rules/25458714). Direct API inspection confirmed target default branch, no bypass actors, deletion and non-fast-forward blocked, PR required, review-thread resolution, linear history, mandatory `p0-contract` with strict up-to-date checking, zero required human approvals.
 - GitHub connector has admin/push access to this existing repository; **no ruleset administrative write action is available**, but owner completed setup via GitHub UI.
 
-## Future changes
+## 主分支与合并流程
 
-1. Create topic branch from the latest `main` (e.g. `feat/p1-...`).
-2. Commit source/document/test changes to the topic branch, not `main`.
-3. Open PR, ensure `p0-contract` (and any future specific jobs) completes successfully.
-4. Merge with a linear-history-compatible method (Squash or Rebase); use real experiment evidence for human-only P1–P4 gates.
+`main` 是当前 34 类训练、评估和导出的入口。旧实验通过提交历史追溯，预发布权重按[发布标签和 SHA256](P2_HAGRID34_TRAINING.md)识别。
+
+1. 从最新 `main` 创建临时分支，更新代码、测试和相应文档，不上传私有数据或模型。
+2. 向 `main` 提交 PR。GitHub 要求分支跟上主线、`p0-contract` 通过、所有审阅讨论已解决。
+3. 用 Squash 或 Rebase 合并，保持线性历史。确认远端主分支收到改动后，删除已合并的临时分支。
+4. CI 检查代码和合成数据。训练、用途签核、量化与板卡结果需按[验收说明](ACCEPTANCE.md)分别提供证据。
 5. Do not treat passing source CI as training, license, hardware or data acceptance.

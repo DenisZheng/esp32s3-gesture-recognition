@@ -14,13 +14,12 @@ class ContractTests(unittest.TestCase):
         check()
 
     def test_classes_and_sources(self):
-        self.assertEqual(len(CLASS_NAMES), 10)
-        self.assertEqual(len(SOURCE_TO_INDEX), 10)
-        # Owner visual review 2026-10-22: ESP-DL "two" V sign == HaGRID `peace`.
-        self.assertEqual(SOURCE_TO_INDEX["peace"], 1)
-        self.assertNotIn("two_up", SOURCE_TO_INDEX)
-        self.assertEqual(SOURCE_TO_INDEX["palm"], 4)
-        self.assertEqual(SOURCE_TO_INDEX["no_gesture"], 7)
+        self.assertEqual(len(CLASS_NAMES), 34)
+        self.assertEqual(list(SOURCE_TO_INDEX), list(CLASS_NAMES))
+        self.assertEqual(SOURCE_TO_INDEX["peace"], 21)
+        self.assertEqual(SOURCE_TO_INDEX["two_up"], 28)
+        self.assertEqual(SOURCE_TO_INDEX["palm"], 20)
+        self.assertEqual(SOURCE_TO_INDEX["no_gesture"], 33)
         self.assertNotIn("no_hand", SOURCE_TO_INDEX)
 
     def test_single_model_gesture_recognition_baseline(self):
@@ -39,7 +38,12 @@ class ContractTests(unittest.TestCase):
 
     def test_only_upstream_nc_is_changed(self):
         source = "# AGPL-3.0\nnc: 1 # upstream\nhead:\n  - [[16,19,22],1,ESPDetect, [nc]]\n"
-        self.assertIn("nc: 10", render(source))
+        self.assertIn("nc: 34", render(source))
+        self.assertEqual(render(source), render(source, num_classes=34))
+        with self.assertRaises(ValueError):
+            render(source, num_classes=10)
+        with self.assertRaises(ValueError):
+            render(source + "nc: 10\n")
         with self.assertRaises(ValueError):
             render("nc: 10\nESPDetect, [nc]")
         with self.assertRaises(ValueError):

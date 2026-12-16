@@ -1,17 +1,12 @@
-# Data boundary
+# 本地数据目录
 
-All raw images, annotations, subject IDs, private samples, intermediate YOLO files, and calibration images live **only under ignored `data/` paths**. Never publish individual HaGRID images or personal identifiers in commits, issues, CI artifacts, or screenshots without rights/privacy review.
-
-P1 sample layout after licensed acquisition (not created here):
+这里只提交本说明。原图、标注、私有清单、签核和审核包全部留在 Git 之外。
 
 ```text
-data/raw/hagrid_v2/       # local licensed subset only
- data/processed/hagrid10/images/{train,val,test}
- data/processed/hagrid10/labels/{train,val,test}
- data/manifests/          # user_id group split, provenance, SHA256, all private
+data/
+  raw/                          授权的 HaGRIDv2 原图及 JSON，也可从外部挂载
+  processed/hagrid34-v2-512/    dataset.yaml、两个 manifest、images 和 labels
+  reviews/                      许可确认、抽检包和研究用途签核
 ```
 
-Only hand-free, fully audited images may have empty `.txt` labels. Uncertain/missing hand labels => reject or manual review, NOT treat as no_hand.
-
-
-P1 audit/guarded micro-conversion: [docs/P1_DATA_TOOLING.md](../docs/P1_DATA_TOOLING.md). No automatic downloads; signed license and ten visual mappings are required before local media conversion. Source annotation layout is `data/raw/hagrid_annotations/{train,val,test}/{source}.json`, and source images are `data/raw/hagrid_dataset/{source}/{stem}.jpg`. Only aggregate manifests may be cited publicly.
+完整模型使用 34 个图片目录和 102 份划分标注。用 [P1 数据工具](../docs/P1_DATA_TOOLING.md)核对本地布局，按[训练手册](../docs/P2_HAGRID34_TRAINING.md)构建。若使用软链接，宿主机和容器都要能访问其目标。测试集不参与训练、选模、校准或阈值选择。

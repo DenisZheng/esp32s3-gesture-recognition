@@ -3,7 +3,7 @@
   "source_ref": "https://github.com/hukenovs/hagrid/blob/Hagrid_v2-1M/constants.py",
   "source_commit": "cade4dd4ba162832ef2b62b92d89d4d7a2dc2b75",
   "source_category_count": 34,
-  "model_class_count": 10,
+  "model_class_count": 34,
   "raw_sources": [
     "grabbing",
     "grip",
@@ -40,40 +40,7 @@
     "thumb_index2",
     "no_gesture"
   ],
-  "primary_sources": [
-    "one",
-    "peace",
-    "three",
-    "four",
-    "palm",
-    "like",
-    "ok",
-    "no_gesture",
-    "call",
-    "dislike"
-  ],
-  "reviewable_noncommand_candidates": [
-    "fist",
-    "rock",
-    "grabbing",
-    "grip",
-    "little_finger",
-    "middle_finger",
-    "thumb_index"
-  ],
-  "lookalike_quarantine": [
-    "two_up",
-    "two_up_inverted",
-    "peace_inverted",
-    "three2",
-    "three3",
-    "three_gun",
-    "stop",
-    "stop_inverted",
-    "point",
-    "mute"
-  ],
-  "compound_quarantine": [
+  "compound_sources": [
     "holy",
     "timeout",
     "xsign",
@@ -82,10 +49,5 @@
     "take_picture",
     "thumb_index2"
   ],
-  "no_hand_is_model_class": false,
-  "hard_negative_output": "no_gesture",
-  "warning_two_mapping": "RESOLVED 2026-10-22 by owner visual review of 24 licensed train samples: ESP-DL v3.3.14 \"two\" is a separated V sign matching HaGRID `peace`, not `two_up`. Mapping changed two_up->peace in a policy PR; two_up and its inverted variant moved to lookalike_quarantine. `peace_inverted` stays quarantined (inverted V is not the target pose).",
-  "official_gesture_figure": "https://github.com/espressif/esp-dl/blob/v3.3.14/examples/hand_gesture_recognition/gestures.png",
-  "hagrid_gesture_figure": "https://github.com/hukenovs/hagrid/blob/Hagrid_v2-1M/images/gestures.png",
-  "policy_status": "CANDIDATES_ONLY_NO_AUTOMATIC_APPROVAL"
+  "no_hand_is_model_class": false
 }

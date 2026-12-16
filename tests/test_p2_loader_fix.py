@@ -80,6 +80,21 @@ class CliDefaultsTests(unittest.TestCase):
         args = build_parser().parse_args(["train", "--data", "d.yaml", "--model-yaml", "m.yaml", "--run-dir", "runs/new"])
         self.assertEqual((args.workers, args.val_workers, args.prefetch_factor, args.val_prefetch_factor), (4, 2, 2, 1))
         self.assertEqual((args.batch, args.imgsz), (8, 224))
+        self.assertEqual(args.num_classes, 34)
+
+    def test_only_official_34_class_models_can_train_or_evaluate(self):
+        from scripts.data_contract import CLASS_NAMES
+        from scripts.p2_train import TrainError, check_model_classes
+        net = SimpleNamespace(model=SimpleNamespace(yaml={"nc": 34}),
+                              names=dict(enumerate(CLASS_NAMES)))
+        self.assertEqual(check_model_classes(net, 34, checkpoint=True), 34)
+        net.names[0], net.names[1] = net.names[1], net.names[0]
+        with self.assertRaises(TrainError):
+            check_model_classes(net, 34, checkpoint=True)
+        net.model.yaml["nc"] = 10
+        for count in (10, 34):
+            with self.assertRaises(TrainError):
+                check_model_classes(net, count)
 
 
 if __name__ == "__main__":

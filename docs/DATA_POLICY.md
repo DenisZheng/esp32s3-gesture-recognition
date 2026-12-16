@@ -1,46 +1,41 @@
-# HaGRIDv2 data, identity, labeling and conversion policy
+# HaGRIDv2 34 类数据规则
 
-## Canonical label mapping
+数据用于非商业研究训练和评估。使用前核对[自定义许可](HAGRID_LICENSE_AUDIT.md)，保留真实的本地研究用途确认。原图、原始标注、主体标识、逐图决策及签核材料不得进入 Git 或公开 CI。
 
-The only model classes are, in order: `0 one`, `1 two`, `2 three`, `3 four`, `4 five`, `5 like`, `6 ok`, `7 no_gesture`, `8 call`, `9 dislike`. Source candidates: `one`, `two_up`, `three`, `four`, `palm`, `like`, `ok`, `no_gesture`, `call`, `dislike`. `two_up -> two` and `palm -> five` are **not approved** until the official ESP-DL gesture illustration (`examples/hand_gesture_recognition/gestures.png`) is compared to *licensed* HaGRID samples. Review also `three` vs `three2/three3` and potential angle/mirror ambiguity; freeze approval per class before full conversion.
+## 标签和框
 
-## Distinguish no_hand, no_gesture, other gesture
+类别以 [HaGRIDv2 固定版本](https://github.com/hukenovs/hagrid/blob/cade4dd4ba162832ef2b62b92d89d4d7a2dc2b75/constants.py)为准。[类别表](../configs/classes.json)和[来源策略](../configs/hagrid_v2_source_policy.json)按原名一一对应，不做别名合并。
 
-- `no_gesture` (ID 7) means **visible hand with a true bounding box**, e.g. benign posture or non-command. The model must learn to emit a positive class-7 detection, not silence.
-- `no_hand` means **no visible hands**. It has no category ID. Only manually/audit-confirmed hand-free frames may have empty YOLO label files.
-- If a hand is doing a HaGRID gesture outside the nine commands (`fist`, `rock`, etc.), it must not disappear from truth labels. Policy: map its **per-hand box** to `no_gesture` only if it is semantically a non-command and subject to deterministic provenance and representative manual review; otherwise mark **REJECT/REVIEW** and exclude the entire image. Do not silently ignore known hands as background.
-- Some HaGRID poses represent **two-hand compound gestures**, with `united_bbox`. Those must **not** be treated as one ordinary single hand. Use per-hand `bboxes`, `labels` and review; ambiguous labels => REJECT/REVIEW. The nine command mappings must apply per physical hand.
-- A frame might contain a target gesture and a non-command second hand: include both boxes and separate class IDs. Do not infer all hands in the frame from directory `target` or sample filename.
-- If raw annotations lack a box for any visible hand or a box is corrupt/ambiguous, reject or manually relabel the frame under verified rights; **never** use it as a hand-free negative by mistake.
+| ID | 类别 | ID | 类别 |
+| ---: | --- | ---: | --- |
+| 0 | `grabbing` | 17 | `mute` |
+| 1 | `grip` | 18 | `ok` |
+| 2 | `holy` | 19 | `one` |
+| 3 | `point` | 20 | `palm` |
+| 4 | `call` | 21 | `peace` |
+| 5 | `three3` | 22 | `peace_inverted` |
+| 6 | `timeout` | 23 | `rock` |
+| 7 | `xsign` | 24 | `stop` |
+| 8 | `hand_heart` | 25 | `stop_inverted` |
+| 9 | `hand_heart2` | 26 | `three` |
+| 10 | `little_finger` | 27 | `three2` |
+| 11 | `middle_finger` | 28 | `two_up` |
+| 12 | `take_picture` | 29 | `two_up_inverted` |
+| 13 | `dislike` | 30 | `three_gun` |
+| 14 | `fist` | 31 | `thumb_index` |
+| 15 | `four` | 32 | `thumb_index2` |
+| 16 | `like` | 33 | `no_gesture` |
 
-## Subject-level splits and leakage
+1. 普通手势使用 `bboxes` 和 `labels`。同帧不同手势分别保留。例如 `peace` 和 `no_gesture` 同时出现时，写入 21、33 两行。
+2. `holy`、`timeout`、`xsign`、`hand_heart`、`hand_heart2`、`take_picture`、`thumb_index2` 使用 `united_bbox` 和 `united_label`。一组手势一个联合框，不再重复输出参与组合的单手框。
+3. 从归一化左上角 `x,y,w,h` 转到 YOLO 中心坐标。框和标签数不一致、缺少来源标签、出现未知类别、框越界或组合字段与来源不符时，整条记录不入选。
+4. `no_gesture` 是可见手的前景类。空画面 `no_hand` 不产生标签，构建器不会把缺标图片自动当成背景。空画面误触发需要单独采集和统计。
 
-HaGRID lists original train/val/test subject grouping by `user_id`. Still independently check that **after subset selection and relabeling** subject ID sets remain disjoint. When combining all original categories or introducing negatives, one subject cannot appear in multiple splits. Dataset/hash deduplication checks source image duplication *in addition* to user ID. Preserve original `user_id` only in ignored private manifests; only publish aggregate counts, salted hashes if necessary (with confidential salt), and status.
+## 划分和文件核对
 
-Suggested deterministic reassignment, only if needed: stable SHA256 of `{split_seed}:{user_id}` used to group subjects, with a documented train/val/test rule; do not upload the seed with raw user IDs to GitHub. Never randomly split images without subject grouping. Keep validation and test held out from calibration and augmentation fit.
+- 保留原始 train / val / test。构建前检查所有来源的 `user_id`。同一主体跨划分时，按 train 优先于 val、val 优先于 test 的顺序保留。最终主体集合必须互斥。
+- 按图片字节 SHA256 去重。抽样模式按来源和划分限制数量；全量模式保留所有通过筛选的样本。每个来源在三个划分中均须有有效图。
+- 构建器写出 `dataset.yaml`、`manifest.aggregate.json` 和 `manifest.private.json`。核对逐图、逐标签哈希和划分数量；训练入口另核对 YAML 哈希与类别顺序。QA 改写签核状态时，清单哈希也会改变。
+- 训练和无标签校准只用 train。选轮次、调阈值、比较量化方案用 val。冻结配置后再做独立 test。
 
-## Conversion details
-
-Official HaGRID annotations contain `bboxes` as normalized top-left `x, y, width, height` and `labels` per hand. For valid single-hand boxes, YOLO row is `class_id (x+w/2) (y+h/2) w h`, all in `[0,1]`; require `w,h > 0` and `x+w <=1`, `y+h <=1` (small epsilon for floating point). Raw `united_bbox` is not a substitute for per-hand data. Output structure `images/{train,val,test}/...`, `labels/{train,val,test}/...`, with `configs/hagrid10.yaml` pointing to an ignored root.
-
-## Acquisition and quality gates
-
-1. No full 1.5 TB download. First audit annotation metadata and license, then request a small class-balanced licensed subset including multi-hand and hand-free images. Estimate disk/network cost before any archive fetch.
-2. Keep all images, private JSON and local inference traces under ignored `data/` directory. No training weights, sample images, faces, user IDs or firmware binaries in GitHub/CI artifacts/logs.
-3. Validate category IDs 0..9, finite bbox values, correct normalization, nonzero area, image-label one-to-one, recognized labels, duplicate filenames and subjects, no missing visible hand; record rejected/uncertain cases. Audit category distribution and rare negatives.
-4. Visual review in private local environment: at least a stratified sample from each 10 classes, multiple hands, natural idle, unrelated gestures, occlusion, resize/crop effects and image flips. Sign off shape mappings explicitly.
-5. Every dataset subset must have a local manifest with source dataset version, terms, acquisition date, (URL, checksum) of any archive, selection method, split seed or hash, reject reasons, individual sample hashes, counts and anonymized aggregate audit. Do not publicly expose user IDs.
-
-## Converter decision
-
-Reference [`hagrid_to_yolo.py`](https://github.com/hukenovs/hagrid/blob/master/converters/hagrid_to_yolo.py), but treat it as **unverified for this use**. It maps IDs by the order of its `targets` list, and in gestures mode can choose `united_bbox`/`united_label` for compound gestures. Therefore a project-specific auditable conversion / split-validator is a P1 deliverable. P0 only provides the label contract and offline synthetic tests.
-
-
-## Additional noncommand hands — signed, not inferred
-
-The pinned [34-source policy](../configs/hagrid_v2_source_policy.json) classifies the 24 extra sources as **7 single-hand review candidates + 10 visually confusable quarantined sources + 7 compound quarantined sources**. No extra source is automatically a `no_gesture`. Selected single-hand candidates such as `fist` may be mapped to index 7 with a **real hand bbox**, only with signed local source-policy-hash-bound review; an unapproved second hand forces rejecting the **entire image**, not quietly dropping its bbox. `peace`, `three2`, `stop` and compounds cannot enter this mapping under the current policy. Empty `no_hand` negatives require separately audited truly hand-free images. See [HARD_NEGATIVES.md](HARD_NEGATIVES.md).
-
-
-### P1-05 source modes and source-identity safeguards
-
-Use [P1_DUAL_SOURCE_DATASET.md](P1_DUAL_SOURCE_DATASET.md). The same ten canonical source mapping and strict per-physical-hand normalization feed local ZIP, extracted-directory or auto exact-member Range downloads. An approved dataset candidate requires all train/val/test JSONs and enforces `user_id` disjointness across **all included original annotation records**, even rows excluded for ambiguous per-hand labels. No automatic image-wise random split, no unreviewed `peace` negative, no `no_hand` class or synthetic hand-free frames. The auto cache is private, resumable by ZIP CRC/size, with independent final image/label SHA256s. **Dataset construction is not visual, legal or model-training acceptance.**
+[构建与人工审核](P2_HAGRID34_TRAINING.md) · [私有目录](../data/README.md)

@@ -1,7 +1,6 @@
 # P1-04 — Selective HaGRIDv2 JPEG extraction from 40+GB ZIP64 archives
 
-**Implemented: source-only ZIP64 reader, real public-index smoke check, synthetic image tests.**
-**NOT DONE: real JPEG extraction, licensed sample review, P1 full PASS.**
+本工具只检查已固定索引的部分来源，不是全量训练入口。34 类数据从[本地目录构建](P1_DATA_TOOLING.md)。下表保留早期公开索引测量。
 
 ## Why this exists
 
@@ -31,7 +30,7 @@ Source image URLs are from [HaGRIDv2 official dataset README](https://github.com
 `two_up`, `peace`, `peace_inverted`, `two_up_inverted`.
 All **four source ZIP64 indexes have now passed live metadata-only GitHub Actions**. Their archive byte lengths **and central-directory SHA256** are pinned in `scripts/hagrid_image_zip64.py`; the extractor refuses any remote index with a different digest or length. No real image payload was requested.
 
-The workflow stays on ESPDet-Pico, **one 224x224 detector with exactly 10 model classes**. Nothing here changes output names/indices or downloads pretrained weights.
+四个来源各有独立的官方类别编号。抽样不改动类别、模型或签核。
 
 ## Gate 0 — Owner/license and privacy
 
@@ -93,23 +92,7 @@ Repeat with `--source peace`, `peace_inverted`, `two_up_inverted`. The program:
 6. Writes transactionally into ignored local `data/raw/hagrid_dataset/<source>/<original_key>.jpg`. Never overwrites a previously extracted source folder; failures leave no partial final folder.
 7. Places **private** `_provenance.private.json` under each source folder, recording selected media SHA256, ZIP central-directory SHA256, source annotation file SHA256 and remote archive size. The archive-wide SHA256 is **unknown**, since we deliberately do not fetch the entire ZIP.
 
-Note: JPEG signature/CRC proves transfer integrity, **not JPEG full decode, labels or gesture semantics**. That requires opening the private review packet below.
-
-## Gate 4 — Review real gestures visually
-
-After staged licensed JPGs exist for all four groups:
-
-    python3 -m scripts.p1_visual_review packet \
-      --annotations data/raw/p1_two_annotations \
-      --images data/raw/hagrid_dataset \
-      --license-ack data/reviews/hagrid-license-ack.json \
-      --output data/reviews/packets/two-v1 \
-      --sources two_up peace peace_inverted two_up_inverted \
-      --per-source 6
-
-Open the private file `data/reviews/packets/two-v1/index.html`, verify boxes and fingers, then record decisions in a separate **private** signed JSON following `review.template.json`. Details and verification command: [P1_VISUAL_REVIEW.md](P1_VISUAL_REVIEW.md).
-
-**Crucial:** The `two_up -> two` mapping is still provisional. HaGRID `peace` may better match the ESP-DL V sign. Any such evidence must trigger a source-mapping review PR, **not** label `peace` as a negative by default.
+JPEG 标记和 CRC 只能验证传输。完整数据需要在本地预检时实际解码，并按[训练手册](P2_HAGRID34_TRAINING.md)检查图片和框。
 
 ## Risks and limitations
 
@@ -117,14 +100,4 @@ Open the private file `data/reviews/packets/two-v1/index.html`, verify boxes and
 - Source archives are large and have no convenient full-archive SHA256. **All four** observed byte lengths and central-index SHA256 digests are hard-pinned. Individual images are checked by member CRC32 and SHA256 on download; unexpected upstream changes block extraction until a reviewed baseline update. This is still not equivalent to hashing entire ZIP archives.
 - Since each ZIP entry is independently DEFLATE-compressed, exact range extraction is viable **only with correct ZIP64 metadata and CRC**. This is proven on synthetic fixtures; actual image extraction is **NOT** yet proven.
 - Human subject rights, true train/validation/test subject isolation, full JPEG decoding, image quality, label completeness, pose ambiguity, occlusion, command confusion, and person demographics require local human verification before P1 PASS.
-- These tools do **not** train, export, quantize or run a model. P2, P3 and CoreS3 P4 are still PENDING.
-
-
-## One-command orchestration (recommended for the four-class number-two review)
-
-[**P1_ONE_CLICK_REVIEW.md**](P1_ONE_CLICK_REVIEW.md) provides a single **local-only** `python3 -m scripts.p1_review_workflow prepare` command that coordinates four licensed train JSONs, all four SHA256-pinned ZIP64 archives, limited JPEG member downloads, rollback-safe staging, private HTML visual cards and human-signoff verification. Unlike the individual `extract` commands, it guarantees the final workspace appears only after all four classes finish. The command remains **blocked until real owner license acceptance** and cannot download real annotations/images in CI.
-
-
-### P1-05 ten-source index extension
-
-The original four-way visual review download remains available. P1-05 additionally pinned the ZIP64 central index byte sizes and hashes for all nine canonical command-source archives, and the special 517,860,551-byte ZIP32 archive for `no_gesture` (2,164 root JPEGs; upstream official path under `/datasets/hagrid_v2/...`). All ten source index parsers passed public metadata-only GitHub Actions. [P1-05 dataset builder](P1_DUAL_SOURCE_DATASET.md) provides larger user-approved pilot quotas and dual manual/auto modes, independent of the 3–20-image visual comparison utility.
+- `scripts/hagrid_image_zip64.py` 当前只登记了 20 个图片压缩包的索引。未登记来源不能通过此工具请求。完整 34 类构建不使用此路径。

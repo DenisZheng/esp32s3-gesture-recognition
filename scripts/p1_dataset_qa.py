@@ -26,18 +26,7 @@ Design constraints
 * This tool records an inspection. It cannot judge whether a gesture was
   correctly labelled; only the human can.
 
-Usage
------
-    python3 -m scripts.p1_dataset_qa prepare \
-        --dataset data/processed/hagrid10-v2-512 \
-        --output data/reviews/qa-v1 --per-class 24
-
-    python3 -m scripts.p1_dataset_qa verify \
-        --dataset data/processed/hagrid10-v2-512 \
-        --workspace data/reviews/qa-v1 \
-        --review data/reviews/qa-v1/review.json
-
-    python3 -m scripts.p1_dataset_qa status --dataset data/processed/hagrid10-v2-512
+准备、核对、应用和接受的完整命令见 docs/P2_HAGRID34_TRAINING.md。
 """
 from __future__ import annotations
 
@@ -48,17 +37,17 @@ import json
 import os
 import random
 import shutil
+import sys
 import tempfile
 from datetime import date
 from pathlib import Path
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.data_contract import CLASS_NAMES, NUM_CLASSES
+
 ROOT = Path(__file__).resolve().parents[1]
-# Dataset manifests retain the original HaGRID source directory names. The
-# model mapping is peace->two and palm->five, but QA must bind to the source
-# directories that actually exist in images/<split>/.
-CLASS_NAMES = (
-    "one", "peace", "three", "four", "palm", "like", "ok", "no_gesture", "call", "dislike",
-)
 SCHEMA = 1
 MIN_PER_CLASS = 5
 MAX_PER_CLASS = 60
@@ -109,8 +98,10 @@ def _load_dataset(dataset: Path) -> tuple[dict, dict]:
         private = json.loads(priv_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise QAError("dataset manifests are unreadable") from exc
-    if aggregate.get("model_classes") != 10:
-        raise QAError("dataset is not a ten-class dataset")
+    if aggregate.get("model_classes") != NUM_CLASSES:
+        raise QAError("dataset must have 34 classes")
+    if aggregate.get("class_names_ordered") != list(CLASS_NAMES):
+        raise QAError("dataset does not use the official HaGRIDv2 class order")
     if not isinstance(private.get("sample_files"), list) or not private["sample_files"]:
         raise QAError("private sample manifest is empty")
     return aggregate, private
@@ -198,6 +189,7 @@ def prepare(dataset: Path, output: Path, per_class: int, seed: str,
             "dataset": str(dataset.resolve()),
             "dataset_manifest_sha256": _sha256(dataset / "manifest.aggregate.json"),
             "dataset_p1_status": aggregate.get("status"),
+            "class_names_ordered": list(CLASS_NAMES),
             "per_class_requested": per_class,
             "counts_by_class": counts,
             "samples": samples,
@@ -259,10 +251,13 @@ def verify(dataset: Path, workspace: Path, review: Path,
 
     if form.get("packet_manifest_sha256") != hashlib.sha256(manifest_bytes).hexdigest():
         raise QAError("review references a different packet manifest")
+    if manifest.get("class_names_ordered") != list(CLASS_NAMES):
+        raise QAError("packet must use the official HaGRIDv2 class order")
 
     # The packet is bound to one dataset. Without this check a signed packet could
     # be replayed against any other dataset, because the review only references a
     # manifest hash that both sides happen to share.
+    _load_dataset(dataset)
     current_manifest_sha = _sha256(dataset / "manifest.aggregate.json")
     if manifest.get("dataset_manifest_sha256") != current_manifest_sha:
         raise QAError(
@@ -406,8 +401,7 @@ def apply_ack(dataset: Path, ack: Path, *, data_root: Path | None = None) -> dic
 
     agg_path = dataset / "manifest.aggregate.json"
     priv_path = dataset / "manifest.private.json"
-    aggregate = json.loads(agg_path.read_text(encoding="utf-8"))
-    private = json.loads(priv_path.read_text(encoding="utf-8"))
+    aggregate, private = _load_dataset(dataset)
 
     current = _sha256(agg_path)
     if ack_doc.get("dataset_manifest_sha256") != current:
@@ -416,10 +410,13 @@ def apply_ack(dataset: Path, ack: Path, *, data_root: Path | None = None) -> dic
         )
     if Path(ack_doc.get("dataset", "")).resolve() != dataset.resolve():
         raise QAError("ack belongs to a different dataset directory")
-    if ack_doc.get("samples_reviewed", 0) < 10:
+    if ack_doc.get("samples_reviewed", 0) < MIN_PER_CLASS * NUM_CLASSES:
         raise QAError("ack covers too few samples")
     if ack_doc.get("ok_rate", 0) < 0.9:
         raise QAError("ack ok-rate is below the acceptance threshold")
+    per_class_ok = ack_doc.get("per_class_ok", {})
+    if any(per_class_ok.get(name, 0) < MIN_PER_CLASS for name in CLASS_NAMES):
+        raise QAError("ack must cover every HaGRIDv2 class")
 
     aggregate["human_visual_decode_and_legal_qa_status"] = "PASS"
     aggregate["human_visual_qa"] = {
@@ -483,7 +480,7 @@ def apply_ack(dataset: Path, ack: Path, *, data_root: Path | None = None) -> dic
 def accept_research_only(dataset: Path, acceptance: Path, license_ack: Path,
                          *, data_root: Path | None = None) -> dict:
     """Record explicit owner acceptance for research-only training."""
-    from scripts.hagrid_p1 import _approval
+    from scripts.hagrid_p1 import PreparationError, validate_license
 
     dataset = dataset.resolve()
     acceptance = _private_dir(acceptance, data_root=data_root)
@@ -491,8 +488,7 @@ def accept_research_only(dataset: Path, acceptance: Path, license_ack: Path,
         raise QAError(f"acceptance form missing: {acceptance}")
     agg_path = dataset / "manifest.aggregate.json"
     priv_path = dataset / "manifest.private.json"
-    aggregate = json.loads(agg_path.read_text(encoding="utf-8"))
-    private = json.loads(priv_path.read_text(encoding="utf-8"))
+    aggregate, private = _load_dataset(dataset)
     form = json.loads(acceptance.read_text(encoding="utf-8"))
     current = _sha256(agg_path)
     if form.get("dataset_manifest_sha256") != current:
@@ -512,7 +508,10 @@ def accept_research_only(dataset: Path, acceptance: Path, license_ack: Path,
         raise QAError("research-only terms must be explicitly accepted")
     if form.get("commercial_use") is not False:
         raise QAError("commercial_use must remain false")
-    _approval(license_ack, "license")
+    try:
+        validate_license(license_ack)
+    except PreparationError as exc:
+        raise QAError("Valid research license approval required") from exc
 
     aggregate["P1_pass"] = True
     aggregate["legal_clearance_status"] = "RESEARCH_ONLY_TRAINING_ONLY"

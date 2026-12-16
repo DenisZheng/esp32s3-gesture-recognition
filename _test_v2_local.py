@@ -8,10 +8,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from scripts.p1_v2_local import check, resolve_annotations, resolve_images, V2Error
-from scripts.data_contract import SOURCE_TO_INDEX
+from scripts.data_contract import HAGRID_COMPOUND_GESTURES, SOURCE_TO_INDEX
 
 SOURCES = tuple(SOURCE_TO_INDEX)
 SPLITS = ("train", "val", "test")
@@ -34,7 +36,7 @@ def make_tree(root: Path, *, nested: bool, mismatch: bool, per_class: int = 3):
         for i in range(per_class):
             key = f"{src}_img_{i}"
             keys.append(key)
-            (folder / f"{key}.jpg").write_bytes(b"\xff\xd8\xff" + key.encode() + b"\xff\xd9")
+            Image.new("RGB", (512, 512), (i, 80, 120)).save(folder / f"{key}.jpg")
         for split in SPLITS:
             d = ann_root / split
             d.mkdir(parents=True, exist_ok=True)
@@ -42,8 +44,8 @@ def make_tree(root: Path, *, nested: bool, mismatch: bool, per_class: int = 3):
             doc = {
                 (f"nonexistent_{i}" if mismatch else keys[i]): {
                     "user_id": f"u_{src}_{split}_{i}",
-                    "bboxes": [[0.1, 0.2, 0.3, 0.4]],
-                    "labels": [src],
+                    "united_bbox" if src in HAGRID_COMPOUND_GESTURES else "bboxes": [[0.1, 0.2, 0.3, 0.4]],
+                    "united_label" if src in HAGRID_COMPOUND_GESTURES else "labels": [src],
                 }
                 for i in range(per_class)
             }

@@ -25,7 +25,7 @@ class HaGRIDRangeZipTests(unittest.TestCase):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as z:
             for split in ("train", "val", "test"):
-                for cls in ("one", "no_gesture", "fist"):
+                for cls in ("one", "no_gesture", "fist", "hand_heart2", "three3"):
                     key = f"annotations/{split}/{cls}.json"
                     content = json.dumps({"synthetic": {
                         "user_id": f"FAKE-NEVER-UPLOAD-{split}-{cls}",
@@ -46,7 +46,7 @@ class HaGRIDRangeZipTests(unittest.TestCase):
 
     def test_directory_reads_only_canonical_classes(self):
         members = self._members()
-        self.assertEqual(len(members), 9)
+        self.assertEqual(len(members), 15)
         self.assertNotIn("../unsafe.json", members)
         self.assertTrue(all(m.method == 8 for m in members.values()))
 
@@ -57,7 +57,7 @@ class HaGRIDRangeZipTests(unittest.TestCase):
             "annotations/test/no_gesture.json",
         ])
 
-    def test_select_reviewable_negative_metadata_without_changing_models(self):
+    def test_select_fist_metadata(self):
         chosen = select_members(self._members(), ("train", "val"), ("fist",))
         self.assertEqual([m.path for m in chosen], [
             "annotations/train/fist.json", "annotations/val/fist.json"
@@ -111,7 +111,7 @@ class HaGRIDRangeZipTests(unittest.TestCase):
     def test_ci_fails_before_any_private_annotation_download(self):
         with patch.dict("os.environ", {"CI": "true", "GITHUB_ACTIONS": "true"}):
             with patch("scripts.hagrid_zip_range.fetch_directory") as fetch:
-                with patch("scripts.hagrid_zip_range._approval") as signed:
+                with patch("scripts.hagrid_zip_range.validate_license") as signed:
                     with self.assertRaisesRegex(PreparationError, "forbidden in CI"):
                         extract(("one",), ("train",), self.root / "no",
                                 self.root / "review.json", 5)
@@ -126,7 +126,7 @@ class HaGRIDRangeZipTests(unittest.TestCase):
 
     def test_local_only_atomic_manifest_contains_no_raw_subjects(self):
         output = self.root / "prepared"
-        with patch("scripts.hagrid_zip_range._approval", return_value={}):
+        with patch("scripts.hagrid_zip_range.validate_license", return_value={}):
             with patch("scripts.hagrid_zip_range.fetch_directory", return_value=self._members()):
                 with patch("scripts.hagrid_zip_range.read_member",
                            side_effect=lambda m: self.synthetic_data[m.path]):
@@ -142,14 +142,14 @@ class HaGRIDRangeZipTests(unittest.TestCase):
         )
         self.assertNotIn("FAKE-NEVER-UPLOAD", json.dumps(result))
         self.assertNotIn("FAKE-NEVER-UPLOAD", (output/"_provenance.aggregate.json").read_text())
-        with patch("scripts.hagrid_zip_range._approval", return_value={}):
+        with patch("scripts.hagrid_zip_range.validate_license", return_value={}):
             with self.assertRaises(PreparationError):
                 extract(("no_gesture",), ("train",), output, self.root/"approved.json", 5)
 
     def test_selection_budget_refuses_bulk_download(self):
         too_large = Member("annotations/train/no_gesture.json", 6 * 1024 * 1024,
                            10_000_000, 0, 0, 8, 0)
-        with patch("scripts.hagrid_zip_range._approval", return_value={}):
+        with patch("scripts.hagrid_zip_range.validate_license", return_value={}):
             with patch("scripts.hagrid_zip_range.fetch_directory",
                        return_value={too_large.path: too_large}):
                 with patch("scripts.hagrid_zip_range.read_member") as fake:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline-first synthetic ESPDet-Pico nc=10 graph/backward compatibility smoke.
+"""Offline-first synthetic ESPDet-Pico nc=34 graph/backward compatibility smoke.
 
 No licensed HaGRID data, pretrained weights, model training, checkpoint output,
 remote download, or user identity. This cannot authorize P2 after P1 blockade.
@@ -20,6 +20,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.data_contract import NUM_CLASSES
 from scripts.p2_host_doctor import ROOT, _expected_source_sha, _git_head
 from scripts.prepare_model_config import render
 
@@ -35,8 +39,8 @@ def offline_plan():
         "status": "P2_00_SYNTHETIC_GRAPH_PLAN_ONLY",
         "model": "ESPDet-Pico",
         "input_shape": [1, 3, 224, 224],
-        "num_classes": 10,
-        "expected_training_stage_shapes": [[1, 14, *hw] for hw in STAGE_SIZES],
+        "num_classes": NUM_CLASSES,
+        "expected_training_stage_shapes": [[1, 4 + NUM_CLASSES, *hw] for hw in STAGE_SIZES],
         "pretrained_weights_loaded": False,
         "real_dataset_accessed": False,
         "model_saved": False,
@@ -61,8 +65,8 @@ def check_shapes(outputs) -> list[list[int]]:
     shapes = []
     for i, (tensor, hw) in enumerate(zip(outputs, STAGE_SIZES)):
         shape = getattr(tensor, "shape", None)
-        if shape is None or list(shape) != [1, 14, *hw]:
-            raise GraphSmokeError(f"Stage {i} dimensions differ from nc=10 contract")
+        if shape is None or list(shape) != [1, 4 + NUM_CLASSES, *hw]:
+            raise GraphSmokeError(f"Stage {i} dimensions differ from nc={NUM_CLASSES} contract")
         shapes.append(list(shape))
     return shapes
 
@@ -83,11 +87,11 @@ def inspect_training_dictionary(predictions) -> list:
         getattr(boxes, "shape", None) is None
         or list(boxes.shape) != [1, 4, total_cells]
         or getattr(scores, "shape", None) is None
-        or list(scores.shape) != [1, 10, total_cells]
+        or list(scores.shape) != [1, NUM_CLASSES, total_cells]
         or not isinstance(feats, (list, tuple))
         or len(feats) != 3
     ):
-        raise GraphSmokeError("Ultralytics boxes/scores/feats violate ten-class contract")
+        raise GraphSmokeError("Ultralytics boxes/scores/feats violate 34-class contract")
     for i, (tensor, hw) in enumerate(zip(feats, STAGE_SIZES)):
         shape = getattr(tensor, "shape", None)
         if shape is None or len(shape) != 4 or list(shape)[0] != 1 or list(shape)[2:] != list(hw):
@@ -116,8 +120,8 @@ def run(upstream: Path, *, device: str = "cpu", seed: int = 20261021):
     sys.path.insert(0, str(upstream.resolve()))
     try:
         from nn.esp_tasks import custom_parse_model
-        with tempfile.TemporaryDirectory(prefix="p2-nc10-synthetic-") as d:
-            yaml_file = Path(d) / "espdet_10.yaml"
+        with tempfile.TemporaryDirectory(prefix="p2-nc34-synthetic-") as d:
+            yaml_file = Path(d) / "espdet_34.yaml"
             yaml_file.write_text(generated, encoding="utf-8")
             previous = tasks.parse_model
             try:
@@ -126,8 +130,8 @@ def run(upstream: Path, *, device: str = "cpu", seed: int = 20261021):
             finally:
                 tasks.parse_model = previous
             net = model.model
-            if int(net.yaml.get("nc", -1)) != 10:
-                raise GraphSmokeError("Expected ten-class scratch network")
+            if int(net.yaml.get("nc", -1)) != NUM_CLASSES:
+                raise GraphSmokeError("Expected 34-class scratch network")
             net = net.to(device).train()
             optimizer = torch.optim.SGD(net.parameters(), lr=0.0001)
             optimizer.zero_grad(set_to_none=True)
@@ -141,7 +145,7 @@ def run(upstream: Path, *, device: str = "cpu", seed: int = 20261021):
                 raise GraphSmokeError("Last model layer is not the ESPDet custom head")
             # Re-run only the two small *custom* per-stage heads on their
             # in-memory feature tensors. The original upstream's export method
-            # produces precisely these 4-box/10-class channel groups.
+            # produces precisely these 4-box/34-class channel groups.
             stages = [
                 torch.cat((last.cv2[i](feat), last.cv3[i](feat)), dim=1)
                 for i, feat in enumerate(feats)
@@ -159,12 +163,12 @@ def run(upstream: Path, *, device: str = "cpu", seed: int = 20261021):
                 if p.grad is not None and bool(torch.isfinite(p.grad).all())
             ]
             if not custom_cls_grad:
-                raise GraphSmokeError("Custom ten-class ESPDetect classification head has no gradient")
+                raise GraphSmokeError("Custom 34-class ESPDetect classification head has no gradient")
             optimizer.step()
             return {
                 "status": "SYNTHETIC_GRAPH_BACKPROP_ONLY_PASS",
                 "model": "ESPDet-Pico",
-                "num_classes": 10,
+                "num_classes": NUM_CLASSES,
                 "input_hw": [224, 224],
                 "stage_shapes": shapes,
                 "pinned_upstream_sha": commit,
@@ -172,7 +176,7 @@ def run(upstream: Path, *, device: str = "cpu", seed: int = 20261021):
                 "torch_version": importlib.metadata.version("torch"),
                 "ultralytics_version": importlib.metadata.version("ultralytics"),
                 "gradient_tensors": len(grads),
-                "custom_ten_class_head_gradients": len(custom_cls_grad),
+                "custom_class_head_gradients": len(custom_cls_grad),
                 "device": device,
                 "real_dataset_accessed": False,
                 "pretrained_weights_loaded": False,

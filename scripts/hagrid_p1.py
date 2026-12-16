@@ -17,12 +17,9 @@ from collections import Counter
 from pathlib import Path
 
 from scripts.data_contract import (
-    AnnotationError, CLASS_NAMES, SOURCE_TO_INDEX,
-    assert_subject_disjoint, strict_hand_labels,
+    AnnotationError, CLASS_NAMES, SOURCE_TO_INDEX, assert_subject_disjoint, official_gesture_rows,
 )
-from scripts.hagrid_policy import (
-    PolicyError, approve_hard_negatives, validate_requested_sources,
-)
+from scripts.hagrid_policy import PolicyError, validate_requested_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 OFFICIAL_LICENSE_SHA256 = "14f4845e9c8d3de875cbac4139491da368ab1040a7f565e02894477279134d22"
@@ -45,71 +42,26 @@ def _load_json(path: Path) -> dict:
     return result
 
 
-def _approval(path: Path, kind: str) -> dict:
+def validate_license(path: Path) -> dict:
     """Private evidence; never emit reviewer/identity information into reports."""
     doc = _load_json(path)
     if not isinstance(doc.get("reviewer"), str) or not doc["reviewer"].strip():
-        raise PreparationError(f"{kind}: reviewer required")
+        raise PreparationError("license: reviewer required")
     if not isinstance(doc.get("reviewed_on"), str):
-        raise PreparationError(f"{kind}: ISO review date required")
+        raise PreparationError("license: ISO review date required")
     try:
         date.fromisoformat(doc["reviewed_on"])
     except ValueError as exc:
-        raise PreparationError(f"{kind}: valid ISO review date required") from exc
-    if kind == "license":
-        sha = doc.get("license_pdf_sha256")
-        if (
-            not isinstance(sha, str)
-            or not HEX_SHA.fullmatch(sha)
-            or sha != OFFICIAL_LICENSE_SHA256
-            or doc.get("permitted_scope") != "research_only"
-            or doc.get("accept_terms") is not True
-        ):
-            raise PreparationError("License PDF review is missing or not approved for research")
-    else:
-        rows = doc.get("classes")
-        if not isinstance(rows, list) or len(rows) != 10:
-            raise PreparationError("All ten visual class mappings must be signed off")
-        expected = {(source, CLASS_NAMES[idx]) for source, idx in SOURCE_TO_INDEX.items()}
-        found = set()
-        for item in rows:
-            if not isinstance(item, dict):
-                raise PreparationError("Malformed mapping review")
-            source, output = item.get("source"), item.get("output")
-            review_count = item.get("samples_reviewed")
-            if (
-                not isinstance(source, str) or not isinstance(output, str)
-                or type(review_count) is not int or review_count < 1
-            ):
-                raise PreparationError("Malformed or incomplete mapping approval")
-            key = (source, output)
-            if (
-                key not in expected or key in found or item.get("approved") is not True
-                or item.get("official_reference_checked") is not True
-            ):
-                raise PreparationError("One or more visual class mappings are unreviewed")
-            # Figure comparison exposed near-duplicate numeric/palm poses.
-            # Require the reviewer to explicitly compare alternatives instead of
-            # accepting a plausible source solely by its folder name.
-            near_aliases = {
-                # Owner visual review 2026-10-22: class-1 `two` is HaGRID `peace`.
-                "peace": {"two_up", "two_up_inverted", "peace_inverted"},
-                "palm": {"stop", "stop_inverted"},
-                "three": {"three2", "three3", "three_gun"},
-                "one": {"point", "mute"},
-            }
-            required = near_aliases.get(source, set())
-            if required:
-                contrasts = item.get("contrasts_reviewed")
-                if (
-                    not isinstance(contrasts, list)
-                    or any(not isinstance(v, str) for v in contrasts)
-                    or not required <= set(contrasts)
-                ):
-                    raise PreparationError("Required visual gesture variants not reviewed")
-            found.add(key)
-        if found != expected:
-            raise PreparationError("Ten signed-off source/output mappings required")
+        raise PreparationError("license: valid ISO review date required") from exc
+    sha = doc.get("license_pdf_sha256")
+    if (
+        not isinstance(sha, str)
+        or not HEX_SHA.fullmatch(sha)
+        or sha != OFFICIAL_LICENSE_SHA256
+        or doc.get("permitted_scope") != "research_only"
+        or doc.get("accept_terms") is not True
+    ):
+        raise PreparationError("License PDF review is missing or not approved for research")
     return doc
 
 
@@ -126,9 +78,7 @@ def _paths(annotation_root: Path, sources: tuple[str, ...]):
             yield split, source, path
 
 
-def _check_sample(
-    stem: str, item: object, non_command_sources: frozenset[str] = frozenset()
-) -> tuple[str, list[str]]:
+def _check_sample(stem: str, item: object, *, gesture_source: str) -> tuple[str, list[str]]:
     if not isinstance(stem, str) or not SAFE_NAME.fullmatch(stem):
         raise PreparationError("Unsafe or malformed image key")
     if not isinstance(item, dict):
@@ -136,29 +86,16 @@ def _check_sample(
     subject = item.get("user_id")
     if not isinstance(subject, str) or not subject.strip():
         raise PreparationError("Missing subject ID")
-    # A compound/union box is not a physical-hand annotation. Do not infer.
-    if item.get("united_bbox"):
-        raise PreparationError("Compound two-hand annotation requires manual review")
-    if item.get("united_label"):
-        raise PreparationError("Compound two-hand annotation requires manual review")
-    boxes, labels = item.get("bboxes"), item.get("labels")
-    if not isinstance(boxes, list) or not isinstance(labels, list):
-        raise PreparationError("Missing or malformed per-hand boxes/labels")
     try:
-        rows = strict_hand_labels(boxes, labels, non_command_sources=non_command_sources)
-    except (AnnotationError, TypeError, ValueError) as exc:
-        raise PreparationError("Invalid, unknown, or incomplete per-hand annotation") from exc
-    return subject, rows
+        return subject, official_gesture_rows(item, gesture_source)
+    except (TypeError, ValueError) as exc:
+        raise PreparationError("Invalid HaGRID gesture annotation") from exc
 
 
-def _scan(
-    annotation_root: Path,
-    sources: tuple[str, ...],
-    non_command_sources: frozenset[str] = frozenset(),
-):
+def audit(annotation_root: Path, sources: tuple[str, ...]) -> dict:
     """Compute only aggregate metadata; never expose IDs, sample keys or images."""
     try:
-        validate_requested_sources(sources, conversion=bool(non_command_sources))
+        validate_requested_sources(sources)
     except PolicyError as exc:
         raise PreparationError(str(exc)) from exc
     users = {split: set() for split in SPLITS}
@@ -183,7 +120,7 @@ def _scan(
             if isinstance(item, dict) and isinstance(item.get("user_id"), str) and item["user_id"]:
                 users[split].add(item["user_id"])
             try:
-                _subject, rows = _check_sample(stem, item, non_command_sources)
+                _subject, rows = _check_sample(stem, item, gesture_source=source)
             except PreparationError:
                 stats["rejected_by_split"][split] += 1
                 if isinstance(item, dict) and (item.get("united_bbox") or item.get("united_label")):
@@ -200,37 +137,14 @@ def _scan(
     return stats
 
 
-def audit(annotation_root: Path, sources: tuple[str, ...]) -> dict:
-    return _scan(annotation_root, sources)
-
-
 def convert(
     annotation_root: Path, images_root: Path, output: Path,
-    license_ack: Path, mapping_ack: Path, sources: tuple[str, ...],
-    limit_per_source: int = 5,
-    *,
-    hard_negative_sources: frozenset[str] = frozenset(),
-    hard_negative_ack: Path | None = None,
+    license_ack: Path, sources: tuple[str, ...], limit_per_source: int = 5,
 ) -> dict:
-    try:
-        requested_candidates = validate_requested_sources(sources, conversion=True)
-        if not requested_candidates <= hard_negative_sources:
-            raise PolicyError("Source selection contains unreviewed negative candidates")
-        if hard_negative_sources:
-            if hard_negative_ack is None:
-                raise PolicyError("Private signed hard-negative review required")
-            approved = approve_hard_negatives(hard_negative_ack, hard_negative_sources)
-        else:
-            if hard_negative_ack is not None:
-                raise PolicyError("Unexpected negative review file without selected negatives")
-            approved = frozenset()
-    except PolicyError as exc:
-        raise PreparationError(str(exc)) from exc
     if not (1 <= limit_per_source <= 100):
         raise PreparationError("Micro-sample cap must be between 1 and 100 per source per split")
-    _approval(license_ack, "license")
-    _approval(mapping_ack, "mapping")
-    stats = _scan(annotation_root, sources, approved)
+    validate_license(license_ack)
+    stats = audit(annotation_root, sources)
     output = output.resolve()
     local_repo = ROOT.resolve()
     if output == local_repo or (
@@ -246,7 +160,7 @@ def convert(
     labels_written = Counter()
     missing_images = Counter()
     # All output is prepared in a staging directory. Errors leave no final dataset.
-    with tempfile.TemporaryDirectory(prefix=".hagrid10-stage-", dir=output.parent) as staging:
+    with tempfile.TemporaryDirectory(prefix=".hagrid34-stage-", dir=output.parent) as staging:
         stage = Path(staging) / "dataset"
         for split, source, path in _paths(annotation_root, sources):
             count, used_subjects = 0, set()
@@ -254,7 +168,7 @@ def convert(
                 if count >= limit_per_source:
                     break
                 try:
-                    subject, rows = _check_sample(stem, item, approved)
+                    subject, rows = _check_sample(stem, item, gesture_source=source)
                 except PreparationError:
                     continue
                 if subject in used_subjects:
@@ -291,9 +205,7 @@ def convert(
         stats["selected_boxes_by_class"] = {name: labels_written[name] for name in CLASS_NAMES}
         stats["missing_or_invalid_jpg_by_split"] = {s: missing_images[s] for s in SPLITS}
         stats["distinct_selected_image_hashes"] = len(taken_digests)
-        stats["approved_hard_negative_sources"] = sorted(approved)
         stats["license_review_present"] = True
-        stats["visual_mapping_approval_present"] = True
         stats["limitations"] = (
             "Micro-sample only; JPEG signature not full decoding, no visual unlabeled-hand "
             "check, no verified negative no_hand set, no human image QA. NOT P1 PASS."
@@ -312,32 +224,23 @@ def main() -> None:
     parser.add_argument("--annotations", required=True, type=Path)
     parser.add_argument(
         "--sources", nargs="+", default=list(SOURCE_TO_INDEX),
-        help="HaGRID source JSON stems; default is the canonical ten"
+        help="HaGRID source JSON stems; 默认使用 HaGRIDv2 全部 34 类"
     )
     parser.add_argument("--images", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--license-ack", type=Path)
-    parser.add_argument("--mapping-ack", type=Path)
     parser.add_argument("--limit-per-source", type=int, default=5)
-    parser.add_argument("--hard-negative-sources", nargs="+", default=[])
-    parser.add_argument("--hard-negative-ack", type=Path)
     args = parser.parse_args()
     sources = tuple(args.sources)
-    try:
-        validate_requested_sources(sources)
-    except PolicyError as exc:
-        parser.error(str(exc))
     try:
         if args.mode == "audit":
             stats = audit(args.annotations, sources)
         else:
-            if not all((args.images, args.output, args.license_ack, args.mapping_ack)):
-                parser.error("convert requires --images --output --license-ack --mapping-ack")
+            if not all((args.images, args.output, args.license_ack)):
+                parser.error("convert requires --images --output --license-ack")
             stats = convert(
                 args.annotations, args.images, args.output, args.license_ack,
-                args.mapping_ack, sources, args.limit_per_source,
-                hard_negative_sources=frozenset(args.hard_negative_sources),
-                hard_negative_ack=args.hard_negative_ack,
+                sources, args.limit_per_source,
             )
     except PreparationError as exc:
         parser.exit(2, f"FAIL CLOSED: {exc}\n")

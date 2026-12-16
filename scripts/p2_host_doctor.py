@@ -16,11 +16,15 @@ import importlib
 import importlib.metadata
 import inspect
 import json
-import platform
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.data_contract import NUM_CLASSES
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_SUPPORTED = ((3, 10), (3, 11))
@@ -34,7 +38,7 @@ CANDIDATE_PINS = {
 REQUIRED_PACKAGES = ("torch", "torchvision", "numpy", "ultralytics")
 MIN_ULTRALYTICS = (8, 4, 0)
 TARGET_MODEL = "ESPDet-Pico"
-TARGET_CLASSES = 10
+TARGET_CLASSES = NUM_CLASSES
 TARGET_INPUT = (224, 224)
 
 
@@ -122,13 +126,13 @@ def offline_plan() -> dict:
         "recommended_host": "Linux x86_64 with NVIDIA CUDA; Windows WSL2 Ubuntu is preferred",
         "python_candidates": ["3.10", "3.11"],
         "official_upstream_candidates_not_validated": CANDIDATE_PINS,
-        "ultralytics_source_checked_candidate": "8.4.0 (CPU synthetic graph tested; CUDA still pending)",
+        "ultralytics_source_checked_candidate": "8.4.0 (HaGRID34 RTX 4080 baseline; check local compatibility)",
         "ultralytics_requires_actual_reg_max_constructor_smoke": True,
         "model": TARGET_MODEL,
         "classes": TARGET_CLASSES,
         "input_hw": list(TARGET_INPUT),
         "no_second_mobilenet_classifier": True,
-        "p1_real_data_and_license_gate": "PENDING",
+        "p1_real_data_and_license_gate": "NOT_CHECKED_BY_HOST_DOCTOR",
         "downloads_or_training_started": False,
     }
 
@@ -188,7 +192,7 @@ def evaluate(
         "model_output_classes": TARGET_CLASSES,
         "model_input_hw": list(TARGET_INPUT),
         "real_training_authorized": False,
-        "p1_license_and_10_class_visual_signoff": "PENDING",
+        "p1_license_and_visual_signoff": "NOT_CHECKED_BY_HOST_DOCTOR",
         "no_real_data_read": True,
     }
 

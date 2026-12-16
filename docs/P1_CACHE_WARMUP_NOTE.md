@@ -1,19 +1,6 @@
-# P1 cache warm-up operations note
+# 历史记录：2026-10-22 至 23 日 ZIP Range 缓存试验
 
-**Status:** operating note for the owner's private RTX 4080 host. It records
-field experience only; it is not a P1 PASS and grants no data licence.
-
-## Why the dataset build needs a separate warm-up step
-
-`p1_dataset_builder build` is deliberately all-or-nothing: it stages the whole
-ten-class set and refuses to publish if any class misses its per-split quota.
-That is the right safety property for a training input, but it makes `build` a
-poor download tool — a failure in the last class discards the staged output and
-the run looks like total loss even though the private cache is intact.
-
-`_prefetch_all.py` therefore fills `data/cache/` only. It never writes a
-dataset, never converts, never trains. Once the cache is complete, `build` runs
-from cache in minutes and can be repeated cheaply.
+曾在 RTX 4080 主机测量远程读取性能。当前 34 类使用[已解压的本地目录](P1_DATA_TOOLING.md)，不需要缓存预热。以下数字仅说明当时的传输条件。
 
 ## Measured behaviour on the owner host (2026-10-22/23)
 
@@ -32,11 +19,7 @@ average on the fast classes under-predicted the tail by roughly 3x.
 
 ## Ordering matters more than parallelism
 
-`SOURCES` order in the builder puts `call` and `dislike` last. A full build
-started in that order spent hours on fast classes and had not downloaded a
-single `call` image when it was stopped. `_prefetch_all.py` sorts pending work
-by descending gap so a slow source is discovered in the first minutes instead
-of the last hour.
+旧实验先处理快的来源，直至停止时仍未开始读取较慢的 `call`。按剩余数量排序有助于提前发现瓶颈。
 
 The same mistake appears in the prefetch window: sizing one window with
 `max(counts[s] ...)` for every split made `val`/`test` fetch as much as `train`.
@@ -63,36 +46,3 @@ never retried:
 
 A byte-budget stop is a `BudgetError` and must abort the build; a per-image
 transport failure may be skipped so the rest of the run continues.
-
-## Windows-specific test failures are expected
-
-The repository's synthetic test suite has 29 pre-existing failures on a Windows
-workstation (GBK default decoding in `read_text()`, `os.fchmod` absent,
-symlink creation requiring privileges). The correct acceptance criterion for a
-change made from Windows is **no new failures against that baseline**, not a
-green suite. Establish the baseline before editing:
-
-```powershell
-python -m pytest tests/ -q 2>&1 | Select-String "^FAILED" | Sort-Object
-```
-
-## Pre-flight for a long unattended run
-
-1. `python3 _prefetch_all.py --report-only` — prints pending counts per class
-   without downloading. Confirm the totals are plausible before committing a
-   weekend to it.
-2. `python3 _selfcheck.py` — offline static checks on the warmer's control flow.
-3. Start under `tmux`, never a bare SSH command; the host reboots (and this
-   dual-boot machine may come back in Windows instead of Linux).
-4. Watch `runs/weekend-<quota>.log`. Exit codes: `0` cache complete, `1` report
-   only, `2` stopped after N passes, `3` stalled with no progress.
-
-## Do not
-
-* Do not `rm -rf data/cache` to "start clean". The cache is CRC-checked and
-  resumable; deleting it costs hours.
-* Do not delete a staged `.p1-05-dataset-*` directory while a build is running.
-* Do not treat `nvidia-smi` alone as GPU readiness — the driver/library mismatch
-  on this host required a reboot before any container could see the GPU.
-* Do not reboot this dual-boot machine casually; it boots Windows by default and
-  someone must select Linux at the console.

@@ -1,44 +1,19 @@
-# Risk register — reviewed 2026-10-20
+# HaGRIDv2 34 类风险与检查方法
 
-Scale: severity H/M/L; evidence state DONE = static inspection only unless marked otherwise. No hardware accuracy/performance has been measured.
+已完成的实验见[阶段记录](PLAN.md)。下表保留原风险编号，方便对照历史讨论。
 
-| ID | Severity | Finding and evidence | Mitigation and owner stage | State |
-|---|---|---|---|---|
-| R01 | H | ESP-Detection quantized validation code hardcodes `NC=1` | P3 adapter must use 10, assert score channels and compare raw/decoded outputs | DONE static finding; validation PENDING |
-| R02 | H | ESP-DL v3.3.14 generic NMS is **category-agnostic** | P4 evaluate two overlapped different gestures; choose class-aware policy or one-hand arbitration; demonstrate no duplicates/suppression errors | DONE static finding; test PENDING |
-| R03 | H | HaGRID `united_bbox` may combine two hands; folder name not equivalent to labels for all hands | P1 use `bboxes` and per-hand `labels`; reject ambiguity and audit multi-hand | DONE static finding; actual data PENDING |
-| R04 | H | Non-target gestures ignored in training become unlabeled foreground; `no_gesture` undersampled | Map reviewed per-hand noncommands to `no_gesture` or reject; sample natural hand/other pose and nohand controls | PENDING |
-| R05 | H | User leakage train vs val/test after class filtering/relabelling | P1 disjoint `user_id`, duplicate media hashes, hold-out fixed before training | PENDING |
-| R06 | H | HaGRID uses a **custom non-CC license** (PDF page-1 footnote), with attribution/share-alike requirements; model commercial/portrait/privacy rights unclear | Full five-page PDF source reviewed + SHA256 pinned; require local owner acceptance before using data and counsel before commercial shipping | SOURCE AUDIT DONE; OWNER SIGNOFF / COMMERCIAL CLEARANCE BLOCKED |
-| R07 | H | AGPL training/modified-code obligations not resolved by private repo | Source inventory, modifications/notice tracking, counsel/commercial license decision | BLOCKED for commercial |
-| R08 | H | Host calibration Resize differs from board letterbox=114 and RGB565 preprocessing | P3 exact RGB, size, pad, normalized tensor numeric check using fixed pixels | PENDING |
-| R09 | H | 8MB PSRAM + display/camera frames + 10-class inference can OOM or miss FPS target | P4 app memory map, top-k, p50/p95 and PSRAM high water; build minimal vision app first | PENDING |
-| R10 | M | Small/distant fingers disappear at 224x224; nohand false positives | Per-class/scale/occlusion metrics, controlled augment and resolution ablations | PENDING |
-| R11 | M | CoreS3 sensor formats/orientation/mirror and ESP-DL RGB565 format differ | P4 pixel parity per actual camera sensor, not on computer-only images | PENDING |
-| R12 | M | Upstream `ultralytics>=8.3.112` and ESP-PPQ git unpinned can drift; `ESPDetect` changed signatures | `upstreams.lock.json`; first smoke-test exact Python env then pin dependency versions in tested lock | PENDING |
-| R13 | M | GitHub connector cannot create repos or write rulesets | Owner created Public repo, authorized connector and enabled Protect main; verified via API | MITIGATED; remote/CI/ruleset DONE |
-| R14 | M | Firmware build or .espdl export mistaken for model verification | Strict evidence ladder: PyTorch -> ONNX -> quantized -> board fixed image -> live camera | Controlled by acceptance plan |
-| R15 | M | Model weights/data caches leak through Git, Actions artifacts or logs | `.gitignore` + tracked-file policy script + minimal no-data CI; manual review for screenshots | Guard implemented; GitHub CI PASS; continued manual data hygiene required |
-| R16 | M | Off-target model-size/CPU claims inferred from single-class cat 126.2ms | Measure ten-class CoreS3 model; report net latency and end-to-end camera FPS | PENDING |
-| R17 | H | ESP-DL `two` is V-shape, HaGRID `two_up` is more parallel; `peace` may align better. Palm/stop and three variants also confusable | Quarantine `peace`, `stop` etc from negative remap, compare licensed real samples, sign approved mapping with full evidence | FIGURE AUDIT DONE; REAL CLASS SIGNOFF PENDING |
-| R18 | M | HaGRID git commit does not identify dataset image/annotation archives | Local SHA256 dataset manifests, clear dataset release and download URLs | PENDING |
-| R20 | M | Mistaking official 128x128 ROI classifier size for full-frame one-model input | Freeze 224x224 ESPDet-Pico baseline; only change size after multi-hand, small-hand recall and CoreS3 tests (see `INPUT_RESOLUTION.md`) | DONE architecture decision; P2/P4 performance PENDING |
-| R19 | H | CoreS3 GC0308 source camera interface and BSP/esp_video driver not built against IDF 5.4.4 | P4 pin tested BSP, validate capture/format byte order, shared I2C power/reset and PSRAM pressure | PENDING |
+| 编号 | 风险 | 检查方法 |
+| --- | --- | --- |
+| R01、R14 | 上游量化评估写死 `NC=1`，仅看导出成功会漏掉错误 | 核对三个尺度每个 34 通道的分数、4 通道的框。从 FP32 到 W8A8 和板端分开比较。 |
+| R02 | ESP-DL 通用 NMS 会跨类别抑制，交叠的两只手可能只剩一只 | 用同一输入对照抑制前后的类别、框数和 IoU，覆盖不同手势和双手组合。 |
+| R03、R04、R17、R21 | 按目录猜测全部手势、合并相近标签或把可见手当成背景，会改变任务 | 保留[官方编号和联合框](DATA_POLICY.md)。`peace` 与 `two_up` 分开，`no_gesture` 是前景，不自动生成空背景。 |
+| R05、R18、R27、R28 | 重复图或同一主体跨划分，旧审核表与新数据不匹配 | 核对三个划分的主体、图片和 YAML 哈希。逐图审核后，针对这份清单单独确认研究用途。 |
+| R06、R07、R15 | HaGRID 的自定义许可和上游 AGPL 分别约束数据与代码；公开日志可能泄露受限材料 | [许可及发布要求](THIRD_PARTY.md)适用于模型和衍生文件。仅发布获准的附件，逐图审核、身份信息和私有日志均留在本地。 |
+| R08、R11、R19 | RGB565 字节序、方向、插值、补边和反向坐标变换可能引入误差 | 从同一原始帧核对实际预处理输入，再检查解码坐标和摄像头实景。 |
+| R09、R16 | 单核纯推理耗时与双核预览刷新率不能直接换算 | 同时记录完整处理周期、显示帧率、推理帧率、PSRAM 与内部堆低水位，检查长时间运行。 |
+| R10、R20 | 小手和遮挡降低召回；官方分类器的 128×128 裁剪输入不适用于整帧 | [224×224 整帧基线](INPUT_RESOLUTION.md)固定后，按距离、光照和遮挡分组报告召回，另测真实空画面误触发。 |
+| R12、R24、R25 | Ultralytics 版本、检测头签名、数据加载和 CUDA 架构不匹配 | 使用[独立环境](ENVIRONMENT.md)。`ESPDetect` 依赖 `reg_max`，固定 8.4.0 和加载补丁。目标机单独验证合成图前后向、内存和真实训练吞吐。 |
+| R13 | 远端仓库规则会变化 | 发布前核对实际分支保护和权限，历史设置见 [GitHub 配置记录](GITHUB_SETUP.md)。 |
+| R22、R23、R26 | ZIP64 索引、偏移、CRC 或软链接目标错误会造成缺图 | 训练用本地目录，检查 102 份标注和软链接。单独读取压缩包时按[固定索引](P1_IMAGE_ZIP64.md)校验，构建后再检查清单。 |
 
-| R21 | H | Blindly using all remaining 24 HaGRID sources as class-7 negatives poisons near-matching true commands and mislabels two-hand compounds | Explicit 10/7/10/7 source policy, signed local hard-negative reviews, compound/lookalike quarantine, fail-closed entire-image rejection | CODE + SYNTHETIC TESTS DONE; REAL EVIDENCE PENDING |
-
-| R22 | H | HaGRID JPEG ZIPs are 40+ GB per source; ZIP64 offsets, changing upstream bytes, ID leakage and unlicensed media downloads | Range-only inspector and local gate; all four live ZIP64 index smoke PASS, archive sizes/index SHA256 pinned, 23 synthetic parser/security tests; CRC/member SHA256; real JPEG and license QA pending | ZIP64 METADATA VERIFIED; REAL IMAGES PENDING |
-
-| R23 | H | Fragmented P1 data commands could leave incomplete local sample directories, while older annotation extractor had no explicit CI download refusal | New transactional four-source local workflow, independent annotation+JPEG CI download bans, signed-license check before I/O, and offline integration regression tests | SOURCE + SYNTHETIC CI DONE; HUMAN AUTHORIZATION AND REAL IMAGES PENDING |
-
-| R24 | H | Pinned ESP-Detection `requirements.txt` accepts Ultralytics v8.3.x while ESPDetect calls parent `Detect(..., reg_max=1)`, absent in 8.3.112 and 8.3.250 but present in v8.4.0; Torch CUDA versions may also vary by GPU | Select source-audited Ultralytics 8.4.0 *candidate*, require exact source SHA/constructor checks and real synthetic CPU/GPU backprop before freezing dependency lock; no P1 bypass | VERSION MISMATCH VERIFIED; COMPLETE RUNTIME / OWNER GPU NOT YET ACCEPTED |
-
-
-**R24 update (2026-10-21):** The Ultralytics 8.4.0 candidate with pinned Torch 2.2.0 **passed an actual CPU synthetic forward/backward** for ESPDet-Pico `nc=10` with custom classification gradients. CUDA GPU on owner's machine and real data/loss remain open; do not call R24 fully closed. [CPU evidence](https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39523052733).
-
-| R25 | M | Reusing the SCRFD PyTorch1.8/CUDA11.1/MMCV Docker image for ESPDet-Pico could yield silent Torch/Ultralytics incompatibility or overwrite old checkpoints; CUDA13 excludes Pascal sm_61 | Separate pinned PyTorch2.2/CUDA12.1 Linux/amd64 Docker image, minimal context, 2GiB shm, host-owned mounts, sm61 real-kernel GPU + nc10 graph smokes; explicit no-train helper | DOCKER SOURCE/OFFLINE CI DONE; OWNER CUDA PASS PENDING |
-
-| R26 | H | Manually downloaded ZIP may contain traversal/symlink/encrypted entries, and source `no_gesture` is a special 493.9MB ZIP32 root-JPEG archive at a different official URL | Restricted ZIP reads, exact canonical stems, no extractall, official HTTP index byte-length/SHA256 pins for ten sources, per-member size/CRC, cached resume, SHA256 labels and fail-closed atomic dataset output | METADATA + SYNTHETIC CODE PASS; REAL LICENSED JPG DOWNLOAD/DECODE PENDING |
-| R27 | H | Inadvertently treating a 10-folder dataset as fully labeled when second hands, gesture aliases or subject leakage exist | Signed license + all-ten mapping, strict whole-frame rejection, original subject-disjoint audit, class-7 visible-hand box, no automatic no_hand, private human QA mandatory | SOURCE GUARDS IMPLEMENTED; REAL DATA QA PENDING |
-
-| R28 | H | Four-way number-two review cannot justify all-ten mapping required by P1-05, and seven additional lookalike sources have different archive layouts/URLs | P1-06 verifies 20 official image ZIP indexes without JPGs, isolates five signed-research train-only photo contact sheets, collects image-hash-linked human decisions and emits only an invalid unsigned ten-class draft | INDEX VERIFICATION + SYNTHETIC TOOLING PASS; HUMAN RIGHTS AND REAL GESTURE QA PENDING |
+**比较模型时：**历史 544 张留出图已用于选择量化版本。冻结模型和阈值后再做独立测试，校准和蒸馏只使用 train。

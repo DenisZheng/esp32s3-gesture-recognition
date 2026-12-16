@@ -1,6 +1,6 @@
 # P2-00 — Reusing a GTX 1060 6GB Linux SCRFD training host via Docker
 
-**State:** Docker isolation files + synthetic/offline tests supplied; this exact Docker image / owner GTX 1060 CUDA execution is **NOT YET VERIFIED**. Running these commands is P2 **host preparation**, NOT genuine training. The authorized HaGRID P1 license/data/class-signoff gates are still open.
+**备用主机检查。** GTX 1060 的 CUDA 探针会检查 `sm_61`，不适用于 RTX 4080。34 类训练实测来自 [RTX 4080](P2_HAGRID34_TRAINING.md)，不能直接套用到这台机器。
 
 ## Machine-specific rationale
 
@@ -10,7 +10,7 @@ The owner reports a Linux machine with **32 GiB system RAM** and **GTX 1060 6 Gi
 
 The new research container is based on the official linux/amd64 PyTorch image `pytorch/pytorch:2.2.0-cuda12.1-cudnn8-runtime`, and the Dockerfile pins its published platform manifest digest. Its approximately **3.41-GB compressed base download** needs additional unpacked disk capacity. Ensure adequate disk space before pulling. NVIDIA's CUDA 12.1 minimum/Linux driver compatibility is compatible with the **previously documented 580 driver**, assuming the actual host driver is still that revision. Pascal is supported by CUDA 12.x, but CUDA Toolkit 13 dropped Pascal code generation; **do not silently switch to CUDA 13**.
 
-The ESPDet-Pico exact pinned source, Python 3.10, Torch 2.2.0+CPU, Torchvision 0.17.0+CPU, NumPy 1.24.4, OpenCV 4.11.0.86 and Ultralytics 8.4.0 already passed a **real ten-class 224×224 scratch forward/backward CPU check**, with 42 finite custom class-head gradients ([GitHub Actions evidence](https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39523052733)). The CUDA part **still needs your actual GPU**. We will not claim that the full Docker image builds or GPU works until you run and report it.
+固定版本和补丁见[环境说明](ENVIRONMENT.md)。这台备用主机需要独立验证 CUDA、显存、系统内存和数据吞吐。
 
 ## 1. Host preflight (no new toolkit installation unless necessary)
 
@@ -64,16 +64,12 @@ This calls the repository's `scripts/fetch_upstreams.py --id esp-detection` **in
 
 Neither the SCRFD directory nor HaGRID is touched; the script fetches **source code only**, not datasets. Note that the upstream code carries AGPL-related licensing obligations for any commercial use.
 
-## 6. Validate the installed software stack and actual nc=10 ESPDet CUDA model
+## 6. Validate the installed software stack and actual nc=34 ESPDet CUDA model
 
     bash scripts/p2_docker_host.sh doctor
     bash scripts/p2_docker_host.sh smoke
 
-The doctor checks the exact pinned source HEAD, Torch/Torchvision/NumPy/Ultralytics, actual CUDA device/VRAM and the required `Detect(...,reg_max=1)` API. The model smoke constructs a brand-new **random-weight** ESPDet-Pico with **ten** output classes at **224×224** and runs forward/backward + one synthetic mathematical SGD step **on GTX 1060 CUDA**.
-
-The three training-head channel groups must be `[1,14,28,28]`, `[1,14,14,14]` and `[1,14,7,7]`, including 4 bounding-box and 10 gesture channels. No HaGRID pictures, annotations, label acceptance, pretrained weights or real optimizer checkpoint are required.
-
-A successful `smoke` means only **ten-class CUDA graph compatibility**; it does not validate real YOLO box/class loss, training efficiency, mAP, legal data usage, ONNX, ESP-PPQ or CoreS3 inference. Preserve stdout and report any error messages without uploading paths or raw media.
+先核对上游提交、PyTorch、Ultralytics、CUDA 与 `reg_max` 构造参数，再用随机权重和合成输入检查一次前向、反向及 SGD 更新。合并框和分数后的三组形状应为 `[1,38,28,28]`、`[1,38,14,14]`、`[1,38,7,7]`，即 4 个框通道和 34 个分类通道。合成检查不读取真实图片，也不证明训练质量。
 
 The helper uses `--rm`, a fixed **2GiB container shared-memory size** rather than globally sharing host IPC, and your host UID/GID, so generated ignored source directories or later experiment outputs stay owned by you. The helper has **no train action** by design, and starts no long-running job.
 
@@ -94,14 +90,9 @@ A reasonable **unproven** performance-probe order for this 6GB Pascal card:
 
 After P1 approval, mount the licensed dataset **read-only** as a separate host directory and mount outputs persistently; do not commit JPEGs, JSON subjects, checkpoints, or rendered private review cards to this **Public** repository. Use a fresh `runs/` experiment ID, preserve image hash, source/config hash, log, exit code, peak VRAM, checkpoint integrity and held-out validation scores. Do not confuse a synthetic gradient test with an actual detection-loss training step.
 
-## 8. Existing P1 and P2 gates
+## 8. 真实数据
 
-- [HaGRID legal/research license human approval — #2](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/2)
-- [Ten source→official gesture visual adjudication — #3](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/3)
-- [Actual subject-disjoint train/val/test data and QA — #4](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/4)
-- [CUDA host evidence gate — #12](https://github.com/DenisZheng/esp32s3-gesture-recognition/issues/12)
-
-**Only a GPU probe and synthetic graph smoke may run now.** Real gesture training starts after all required human authorization and dataset controls have evidence-backed PASS.
+按[数据规则](DATA_POLICY.md)完成许可确认和人工审核，执行[训练手册](P2_HAGRID34_TRAINING.md)中的正式入口。
 
 ## Upstream evidence
 

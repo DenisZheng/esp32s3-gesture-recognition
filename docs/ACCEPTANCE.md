@@ -1,84 +1,26 @@
-# Acceptance protocol: evidence before stage progression
+# 34 类模型验收
 
-## Result taxonomy
+按数据集和模型哈希保留证据。下面是每次新实验要检查的内容，[已有结果](PLAN.md)仅对应记录中的产物。
 
-- **DONE**: operation actually executed and artifacts/results verified, with dates, source and model SHA256, test command, platform, human reviewer as applicable.
-- **FAIL**: operation executed, assertion/scenario failed; attach diagnosis and an issue; do not convert to BLOCKED to hide failures.
-- **BLOCKED**: operation cannot start/finish because missing remote repo, authorization, license, dataset, device, toolchain or environment; list concrete missing prerequisite.
-- **PENDING**: planned and not executed. No implied PASS.
+| 阶段 | 判断依据 |
+| --- | --- |
+| P0 类别 | `python scripts/check_contract.py` 核对 34 个编号、7 个组合类、输入、上游版本和实验模板。 |
+| P1 数据 | 许可表通过。三个划分主体互斥，核对图片、标签和 YAML。人工检查每个抽样目标，按清单完成研究用途确认。正式训练要求视觉 QA 通过且 `P1_pass=true`。 |
+| P2 训练 | 核对环境、训练配置、初始化方式、优化器和权重哈希。用 val 选模型，独立 test 报告整体及逐类指标。记录实际命令、退出码和异常。 |
+| P3 模型 | [六输出形状](ARCHITECTURE.md)、原始张量、解码和 NMS 分别核对。校准用 train；量化前后在同一组图上比较，不混用不同划分。 |
+| P4 板卡 | 用真实 CoreS3 检查模型哈希、六个输出头、预处理与坐标还原。固定输入核对后再测试相机、显示、内存及持续运行。 |
+| P5 场景 | 固定输入、阈值和计时口径再横向比较。单列漏检、错误手势、重复触发和单位时间空画面误触发。 |
 
-## Acceptance gates
+## 人工审核
 
-| Phase | Required evidence and PASS condition | Explicit failure or block |
-|---|---|---|
-| P0 | Owner-approved **public** independent repo, initial commits reachable; upstream SHAs; class config; source audit; privacy/license inventory; GitHub Actions PASS; main protected via PR + p0-contract | GitHub infrastructure VERIFIED. Custom PDF source **reviewed**; owner/license acceptance and ten-class visual signoff still pending; research gate PARTIAL, not P0 full PASS |
-| P1 | 10-source mapping signed including `two_up/two` and `palm/five`; real small licensed sample YOLO conversion; 100% valid numeric labels; 0 cross-split `user_id` overlaps; per-hand completeness; negative and non-command samples audited; conversion reproducible | Empty/unknown hands or mixed `user_id` sets => FAIL; missing license/data access => BLOCKED |
-| P2 | Scratch training proves no initialized pretrained checkpoints; `best.pt` hash + full train config/environment/seed; train/val loss, mAP50, mAP50-95, recall, confusion, per-class and multi-hand analysis on held-out data | No actual training or test run => PENDING; false claims of model quality => FAIL |
-| P3 | ONNX checker, one input, six typed outputs, **10 score channels on all 3 strides**; FP32-vs-ONNX parity on fixed images; ESP-PPQ `esp32s3` W8A8 sym PoT; quantized class/box parity, mAP drop quantified, provenance SHA256 and full color/letterbox calibration parity | `.espdl` export alone = NOT PASS; `NC=1` = FAIL; unquantized model or non-S3 target = FAIL |
-| P4 | IDF 5.4.4 / ESP-DL v3.3.14 on **real CoreS3**; own `.espdl` SHA matches P3; first fixed-image numeric parity, then continuous live camera demonstration of all 10 classes, no-hand scenes, other gestures, 2 hands, overlap/occlusion; p50/p95 latency, FPS, memory and PSRAM observed; test log signed | Firmware compiles alone != device PASS; board unavailable = BLOCKED; official weights substituted = FAIL |
-| P5 | Apples-to-apples one-model vs official two-model camera comparison; quality/latency/memory/size and false triggers; risks/licensing next-step recommendation; reproducible report | Missing P4 evidence => BLOCKED |
+默认每类 24 张，合计 816 张。抽检包内每张都必须有决定。每类通过数须至少为 5 且不少于请求抽样数的一半向下取整，整体通过比例至少 90%。发现错误先定位对应图片、标签和主体划分。只有全部检查并通过时才可确认全部通过。应用视觉记录后仍需单独的研究用途签核。
 
-## Input-resolution contract
+## 主机端 FP32 对照
 
-P2/P3/P4 baseline: `ESPDet-Pico`, **single model**, `nc=10`, input **224x224x3** with whole-frame letterbox. **128x128 is the official ROI classifier size, not our one-model image size.** Resolution changes require a versioned training+export+calibration+firmware agreement and separate experiment evidence; see [INPUT_RESOLUTION.md](INPUT_RESOLUTION.md).
+原始张量逐元素检查 `atol=1e-4, rtol=1e-3`。解码框最大绝对误差 0.01 输入像素，分数最大绝对误差 0.00005。NMS 检测要求同类一一匹配、数量相同、IoU ≥ 0.999，且框和分数也满足上述绝对误差。记录输入、阈值、最差误差和未配对数。FP32 数值容差不作为 W8A8 精度门槛。
 
-## Quantitative thresholds policy
+## 实景与记录
 
-P0 does **not** invent empirical success rates. At P1 completion, write a versioned acceptance addendum with PoC minimum mAP50/mAP50-95 and per-class recall, no-hand false-trigger metric, and P4 target FPS/p95 memory limit derived from observed baseline/sample difficulty. Freeze thresholds **before** running the final held-out test. Do not retroactively adjust thresholds to a result. Always report numbers even when failing.
+覆盖 34 类、无手背景、遮挡、距离、光照、方向、镜像、独立多手与联合手势。保留固件与模型哈希、传感器、IDF/ESP-DL 版本、推理与显示帧率、p50/p95 延迟、最小可用堆和 PSRAM、重启次数。新验收目标在独立测试前确定。
 
-For numerical parity, record both intermediate tensor absolute/relative error statistics and post-NMS matched detections (class match, bounding-box IoU, score deviation and counts) before accepting tolerances. Threshold choice must account for FP32 vs W8A8 quantization and pixel rounding. Fixed-image test fixture SHA and exact byte-to-float preprocessing are required.
-
-## Device test matrix and log fields
-
-All ten mapped classes (minimum multiple camera presentations each), idle `no_gesture`, `no_hand`/empty room, non-target classes, second hand in scene, simultaneous different classes, touching/overlapping hands, partial occlusion, distance/scale and variable light; orientation/mirror checks. Record board ID (non-secret), sensor, input resolution, firmware commit, IDF and ESP-DL versions, model SHA256, FPS and p50/p95 latency, free/min heap/PSRAM, crash/restarts, detection class/score/box and reviewer result. All image files and raw video stay local.
-
-Template log: `experiments/templates/experiment.json`. A CI run only validates code/contracts, never substitutes for physical inspection.
-
-
-## P1 hard-negative acceptance addendum
-
-Do **not** accept a data release based merely on a list of ten HaGRID source folders. The 24 other raw categories include command-lookalikes (e.g. `peace` / `stop`) and double-hand composites. A negative class-7 detection must have a **verified hand bbox** and a currently signed source-specific review; unknown or ambiguous hands must cause entire-image rejection. Source-policy digest in private signoff must match committed JSON. Legitimate hand-free `no_hand` samples must have evidence of zero visible hands. The official `two_up -> two` mapping is still provisional and must be adjudicated against licensed `peace` variants before final P1 PASS. These gates cannot be substituted by synthetic CI.
-
-
-### P1-03 licensed visual evidence
-
-A local HTML contact sheet can support mapping signoff only when licensed real train images, sufficient class/alias comparisons, verified per-hand boxes and human-reviewed signatures exist. The new `scripts/p1_visual_review.py` refuses test images, binds image integrity and produces pending evidence forms, but synthetic CI does not constitute semantic, legal, dataset or device PASS. See [P1_VISUAL_REVIEW.md](P1_VISUAL_REVIEW.md).
-
-
-### P1-04 ZIP64 image acquisition evidence
-
-Index-only remote smoke tests establish that a 42.73 GB archive supports ranged metadata reads, but **do not prove real JPEG extraction or subject rights**. The local-only extractor must verify immutable/unchanged archive byte range, ZIP64 offset and filenames, CRC32, JPEG signature, SHA256 and research-license approval, and preserve its ignored manifest. A fully decoded/visually checked sample with reviewer decisions is required before P1 PASS. See [P1_IMAGE_ZIP64.md](P1_IMAGE_ZIP64.md).
-
-
-**P1-04 metadata baseline update:** Four official source archives (two_up, peace, peace_inverted, two_up_inverted) now have verified byte sizes and central directory SHA256 pins in code, and full ZIP64 central index parsing succeeded in GitHub Actions without real image payloads. Authentic image extraction and licensed human labeling are still outstanding.
-
-
-### P1 local four-way review workflow
-
-`python3 -m scripts.p1_review_workflow plan` is offline-only. `prepare` requires authentic local owner license acceptance before *any* real image/annotation download and refuses public CI environments; it publishes an ignored local workspace only after all four train-only classes + HTML review packet are present. `verify` checks locally signed evidence integrity but NEVER substitutes for an actual human gesture judgment or final ten-class P1 signoff. Source tests use synthetic media only. [Operator guide](P1_ONE_CLICK_REVIEW.md).
-
-
-**P1 archive index selection regression:** An official annotations.zip contains large unrelated JSON entries. Metadata parsing must tolerate oversized **unselected** classes while rejecting requested files above the decode/download cap and honoring aggregate byte budget. This was verified on metadata-only official four-class selection (4 train members totaling 54,388,405 compressed bytes); real authorizations/data review remain pending.
-
-
-### P2-00 local-host bootstrap is not real training
-
-`p2_host_doctor` checks Python, packages, source SHA, `reg_max` and optional CUDA. `p2_graph_smoke` constructs ESPDet-Pico from a generated ten-class YAML and computes a single **random-noise mathematical gradient** without pretrained weights, human images, genuine target detection loss, saved checkpoint, mAP or board run. Its success is a host compatibility prerequisite only, not P1 license approval or P2 model training PASS. See [P2_HOST_SETUP.md](P2_HOST_SETUP.md).
-
-
-**Source-only CPU evidence:** [Actions run](https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39523052733) completed a real ten-class ESPDet-Pico synthetic forward/backward (not just offline unit tests). Exact Torch/Ultralytics CPU versions and stage shapes are recorded in `upstreams.lock.json`. **No real detection loss, dataset, GPU CUDA or CoreS3 metrics may be inferred.**
-
-
-### P2-00 separate GTX1060 Docker GPU gate
-
-A prior SCRFD PyTorch1.8/CUDA11.1 image is NOT an ESPDet-Pico-compatible runtime. The separate [GTX1060 Linux Docker workflow](P2_GTX1060_DOCKER.md) must pass a real build and all of `p2_docker_host.sh gpu` (sm_61/6GiB approximate, CUDA12.1 matmul + cuDNN backward), `source` (pinned source), `doctor` (Torch/Ultralytics/CUDA) and `smoke` (random 224px nc10 CUDA graph/backprop) on the owner's GPU. Offline Bash syntax tests are NOT a substitute. Save non-sensitive CUDA evidence locally, do not include HaGRID photos or weights in GitHub. **P1 human gates still block real training.**
-
-
-### P1-05 automatic/manual full ten-source dataset candidate
-
-The unified builder requires actual private owner research-use approval and all-ten source/gesture mapping review before reading any HaGRID JPEG or original person annotation. Local-dir, local-zip and automatic pinned ZIP Range inputs must yield identical strict per-hand nc10 YOLO labels and separated train/val/test subjects; unknown/unapproved second hands and compound boxes reject the full frame. Candidate output requires requested quotas in every source/split, SHA256 integrity evidence and no unreviewed `no_hand` negatives. Synthetic CI does not prove actual image decode or rights. Final stage still requires private human inspection/QA and **does not unlock training automatically**. [Instructions](P1_DUAL_SOURCE_DATASET.md).
-
-
-### P1-06 all-ten source semantic evidence (human gate remains)
-
-Five private, owner-research-license-gated train-only review workspaces must cover exactly ten intended source classes and ten quarantined lookalike contrasts, with per-hand boxes, SHA256-linked actual JPEGs and real human match/mismatch/uncertain notes. `p1_ten_review verify` enforces structural completeness and data integrity, not actual visual meanings. `draft` always generates a deliberately **UNSIGNED/INVALID** 10-class mapping ack. Human legal/source semantic acceptance is still required before P1-05 real dataset construction or P2 training. [P1-06 steps](P1_TEN_CLASS_VISUAL_REVIEW.md).
+公开记录使用[脱敏实验模板](../experiments/templates/experiment.json)。原始图片、视频和审核表留在私有目录。

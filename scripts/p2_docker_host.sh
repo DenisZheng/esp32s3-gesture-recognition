@@ -13,7 +13,7 @@ P2-00 isolated Linux + NVIDIA Docker workflow (GTX 1060 / Pascal sm_61)
   bash scripts/p2_docker_host.sh source   # exact ESP-Detection Git source only
   bash scripts/p2_docker_host.sh gpu      # actual CUDA matmul + cuDNN backward
   bash scripts/p2_docker_host.sh doctor   # PyTorch/Ultralytics/CUDA/source check
-  bash scripts/p2_docker_host.sh smoke    # nc10 random model forward/backward
+  bash scripts/p2_docker_host.sh smoke    # nc34 random model forward/backward
   bash scripts/p2_docker_host.sh shell    # isolated diagnostic shell
 There is deliberately NO 'train' command and NO HaGRID download.
 The old SCRFD image and work_dirs are not modified.

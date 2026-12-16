@@ -1,10 +1,10 @@
-name: P2 source-only ten-class CPU compatibility (manual)
+name: P2 source-only HaGRID34 CPU compatibility (manual)
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  synthetic-ten-class-graph:
+  synthetic-hagrid34-graph:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:
@@ -32,7 +32,7 @@ jobs:
           git -C external/esp-detection fetch --depth=1 https://github.com/espressif/esp-detection.git 28de5902a357d99dd9a5db0f52905255641c5a78
           git -C external/esp-detection checkout --detach FETCH_HEAD
           test "$(git -C external/esp-detection rev-parse HEAD)" = "28de5902a357d99dd9a5db0f52905255641c5a78"
-      - name: Construct scratch nc10 real ESPDet graph and probe synthetic gradients
+      - name: Construct scratch nc34 real ESPDet graph and probe synthetic gradients
         run: |
           python -m scripts.p2_host_doctor check
           python -m scripts.p2_graph_smoke run --device cpu

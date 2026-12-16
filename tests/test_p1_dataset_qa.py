@@ -5,16 +5,18 @@ a blank form, a rubber-stamped form, a swapped image or a stale manifest must al
 fail closed.
 """
 import hashlib
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts import p1_dataset_qa as qa  # noqa: E402
+from scripts import p1_dataset_qa as qa, p1_qa_server as server  # noqa: E402
 
 CLASSES = qa.CLASS_NAMES
 
@@ -26,10 +28,9 @@ def _jpeg(tag: str) -> bytes:
 def make_dataset(root: Path, per_class: int = 6) -> Path:
     """Smallest dataset that satisfies the QA tool's expectations."""
     dataset = root / "data" / "processed" / "ds"
-    for split in ("train", "val", "test"):
-        for name in CLASSES:
-            (dataset / "images" / split / name).mkdir(parents=True, exist_ok=True)
-            (dataset / "labels" / split / name).mkdir(parents=True, exist_ok=True)
+    for name in CLASSES:
+        for kind in ("images", "labels"):
+            (dataset / kind / "train" / name).mkdir(parents=True, exist_ok=True)
 
     rows = []
     counts = {"train": 0, "val": 0, "test": 0}
@@ -51,8 +52,9 @@ def make_dataset(root: Path, per_class: int = 6) -> Path:
 
     aggregate = {
         "schema_version": 1,
-        "status": "TEN_CLASS_CANDIDATE_BUILT_PENDING_HUMAN_QA",
-        "model_classes": 10,
+        "status": "HAGRID34_CANDIDATE_BUILT_PENDING_HUMAN_QA",
+        "model_classes": 34,
+        "class_names_ordered": list(CLASSES),
         "by_split": counts,
         "human_visual_decode_and_legal_qa_status": "PENDING",
         "P1_pass": False,
@@ -70,6 +72,40 @@ def make_dataset(root: Path, per_class: int = 6) -> Path:
         json.dumps(private, indent=2, sort_keys=True), encoding="utf-8"
     )
     return dataset
+
+
+class ReviewServerTests(unittest.TestCase):
+    def _submit(self, workspace, form):
+        body = json.dumps(form).encode()
+        replies = []
+        request = SimpleNamespace(
+            workspace=workspace, path="/api/review", rfile=io.BytesIO(body),
+            headers={"Content-Length": str(len(body))},
+            _json=lambda data, status=200: replies.append(status),
+        )
+        server.ReviewHandler.do_POST(request)
+        return replies
+
+    def test_review_size_follows_packet_and_rejects_truncated_saves(self):
+        for per_class in (24, 5):
+            with self.subTest(per_class=per_class), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                samples = [{"class": name, "packet_id": f"{name}-{i}.jpg"}
+                           for name in CLASSES for i in range(per_class)]
+                manifest = {"class_names_ordered": list(CLASSES), "samples": samples}
+                raw = json.dumps(manifest).encode()
+                (root / "packet.manifest.json").write_bytes(raw)
+                form = {"packet_manifest_sha256": hashlib.sha256(raw).hexdigest(),
+                        "decisions": [{**s, "decision": ""} for s in samples]}
+                review = root / "review.json"
+                review.write_text(json.dumps(form), encoding="utf-8")
+                self.assertIn(f"{len(samples)} 张", server._page(manifest, form))
+                form["decisions"][0]["decision"] = "bad_box"
+                self.assertEqual(self._submit(root, form), [200])
+                invalid = {**form, "decisions": form["decisions"][:-1]}
+                self.assertEqual(self._submit(root, invalid), [400])
+                self.assertEqual(self._submit(root, {**form, "packet_manifest_sha256": "stale"}), [400])
+                self.assertEqual(json.loads(review.read_bytes()), form)
 
 
 class QAPacketTests(unittest.TestCase):
@@ -105,6 +141,15 @@ class QAPacketTests(unittest.TestCase):
         self.assertFalse(result["approves_anything"])
         self.assertEqual(set(result["counts_by_class"]), set(CLASSES))
         self.assertTrue((self.workspace / "index.html").is_file())
+
+    def test_reject_legacy_or_reordered_dataset(self):
+        manifest = self.dataset / "manifest.aggregate.json"
+        original = json.loads(manifest.read_bytes())
+        for change in ({"model_classes": 10}, {"class_names_ordered": list(reversed(CLASSES))}):
+            manifest.write_text(json.dumps({**original, **change}), encoding="utf-8")
+            with self.assertRaises(qa.QAError):
+                self._prepare()
+            self.assertFalse(self.workspace.exists())
 
     def test_blank_form_is_rejected(self):
         self._prepare()

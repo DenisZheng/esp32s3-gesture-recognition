@@ -19,15 +19,12 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.hagrid_p1 import ROOT, _approval
-from scripts.p1_visual_review import (
-    VisualReviewError, _candidate_rank, _clean_record, _load_annotation
-)
+from scripts.hagrid_p1 import ROOT, PreparationError, _check_sample, _load_json, validate_license
 
 HOST = "https://rndml-team-cv.obs.ru-moscow-1.hc.sbercloud.ru"
 # The source registry follows HaGRIDv2's official Hagrid_v2-1M README.
 # no_gesture is a special small ZIP32 on /datasets/hagrid_v2.
-_PRIMARY_AND_CONTRAST = (
+_PINNED_SOURCES = (
     "one", "two_up", "three", "four", "palm", "like", "ok",
     "no_gesture", "call", "dislike",
     "peace", "peace_inverted", "two_up_inverted",
@@ -43,7 +40,7 @@ IMAGE_URLS = {
         else HOST + "/datasets/hagrid/hagrid_dataset_new_554800/hagrid_dataset/"
         + source + ".zip"
     )
-    for source in _PRIMARY_AND_CONTRAST
+    for source in _PINNED_SOURCES
 }
 # Public index-only verification 2026-10-21; no individual JPEG fetched.
 # Archive size + central-index SHA256 pin names, 64-bit offsets and CRCs.
@@ -412,7 +409,7 @@ def extract(source: str, annotations: Path, output: Path, license_ack: Path,
                               or os.environ.get("CI") == "true"):
         raise ImageRangeError("Real HaGRID JPG extraction is forbidden in CI")
     try:
-        _approval(license_ack, "license")
+        validate_license(license_ack)
     except ValueError as exc:
         raise ImageRangeError("Owner research license approval is missing/invalid") from exc
     if source not in IMAGE_URLS:
@@ -432,9 +429,12 @@ def extract(source: str, annotations: Path, output: Path, license_ack: Path,
     if final.exists():
         raise ImageRangeError("Refusing to overwrite an existing class image folder")
     # Read only the train/source.json: never look at held-out val/test.
+    path = annotations / "train" / (source + ".json")
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 125 * 1024 * 1024:
+        raise ImageRangeError("Authorized train annotation JSON missing/invalid")
     try:
-        records = _load_annotation(annotations / "train" / (source + ".json"))
-    except VisualReviewError as exc:
+        records = _load_json(path)
+    except PreparationError as exc:
         raise ImageRangeError("Authorized train annotation JSON missing/invalid") from exc
     if transport is None:
         transport = HTTPRange(IMAGE_URLS[source], PINNED_SIZES.get(source))
@@ -444,12 +444,14 @@ def extract(source: str, annotations: Path, output: Path, license_ack: Path,
     for stem, record in records.items():
         if stem not in index:
             continue
-        check = _clean_record(stem, record)
-        if check is None:
+        try:
+            subject, rows = _check_sample(stem, record, gesture_source=source)
+        except PreparationError:
             continue
-        if source not in {hand["label"] for hand in check["hands"]}:
+        if len(rows) > 8:
             continue
-        candidates.append((_candidate_rank(seed, source, stem), stem, check["subject"]))
+        rank = hashlib.sha256((seed + "\0" + source + "\0" + stem).encode("utf-8")).hexdigest()
+        candidates.append((rank, stem, subject))
     used_subjects, selected = set(), []
     for _rank, stem, subject in sorted(candidates):
         if subject in used_subjects:

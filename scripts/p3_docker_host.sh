@@ -6,9 +6,9 @@
 # the P2 image deliberately omitted (it was scoped to training + host probes).
 #
 #   bash scripts/p3_docker_host.sh build
-#   bash scripts/p3_docker_host.sh export  <weights> <run-dir>
-#   bash scripts/p3_docker_host.sh eval    <weights> <data.yaml> <run-dir>
-#   bash scripts/p3_docker_host.sh parity  <onnx> <weights> <run-dir>
+#   bash scripts/p3_docker_host.sh export  <weights> <run-dir> [34]
+#   bash scripts/p3_docker_host.sh eval    <weights> <data.yaml> <run-dir> [34]
+#   bash scripts/p3_docker_host.sh parity  <onnx> <weights> <run-dir> [34] [image...]
 #   bash scripts/p3_docker_host.sh shell
 set -Eeuo pipefail
 
@@ -50,10 +50,13 @@ fi
 docker image inspect "$IMAGE" >/dev/null 2>&1 || \
   fail "Image $IMAGE missing: run bash scripts/p3_docker_host.sh build first"
 
+IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+
 common=(
   --rm --gpus all --shm-size=8g
   --user "$(id -u):$(id -g)"
   --env HOME=/tmp
+  --env "P3_CONTAINER_IMAGE=$IMAGE_ID"
   --env YOLO_CONFIG_DIR=/workspace/repo/runs/ultralytics-cfg
   --env MPLCONFIGDIR=/workspace/repo/runs/ultralytics-cfg
   --volume "$ROOT_DIR:/workspace/repo"
@@ -62,19 +65,29 @@ common=(
 
 case "$action" in
   export)
-    [[ "$#" == 2 ]] || fail "export needs <weights> <run-dir>"
+    [[ "$#" == 2 || "$#" == 3 ]] || fail "export needs <weights> <run-dir> [34]"
+    [[ "${3:-34}" == 34 ]] || fail "Expected 34 classes"
     docker run "${common[@]}" "$IMAGE" python -m scripts.p3_eval export \
-      --weights "$1" --run-dir "$2"
+      --weights "$1" --run-dir "$2" --num-classes 34
     ;;
   eval)
-    [[ "$#" == 3 ]] || fail "eval needs <weights> <data.yaml> <run-dir>"
+    [[ "$#" == 3 || "$#" == 4 ]] || fail "eval needs <weights> <data.yaml> <run-dir> [34]"
+    [[ "${4:-34}" == 34 ]] || fail "Expected 34 classes"
     docker run "${common[@]}" "$IMAGE" python -m scripts.p3_eval eval \
-      --weights "$1" --data "$2" --run-dir "$3"
+      --weights "$1" --data "$2" --run-dir "$3" --num-classes 34
     ;;
   parity)
-    [[ "$#" == 3 ]] || fail "parity needs <onnx> <weights> <run-dir>"
-    docker run "${common[@]}" "$IMAGE" python -m scripts.p3_eval parity \
-      --onnx "$1" --weights "$2" --run-dir "$3"
+    [[ "$#" -ge 3 ]] || fail "parity needs <onnx> <weights> <run-dir> [34] [image...]"
+    parity_args=(--onnx "$1" --weights "$2" --run-dir "$3" --num-classes 34)
+    shift 3
+    if [[ "${1:-}" =~ ^[0-9]+$ ]]; then
+      [[ "$1" == 34 ]] || fail "Expected 34 classes"
+      shift
+    fi
+    for image in "$@"; do
+      parity_args+=(--image "$image")
+    done
+    docker run "${common[@]}" "$IMAGE" python -m scripts.p3_eval parity "${parity_args[@]}"
     ;;
   shell)
     docker run --interactive --tty "${common[@]}" "$IMAGE" bash

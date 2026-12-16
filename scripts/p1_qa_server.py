@@ -7,20 +7,20 @@ do not expose the packet, which contains private person images, on a LAN/WAN.
 from __future__ import annotations
 
 import argparse
-import html
+import hashlib
 import json
 import mimetypes
 import os
+import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-MODEL_CLASSES = (
-    "one", "two", "three", "four", "five",
-    "like", "ok", "no_gesture", "call", "dislike",
-)
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.data_contract import CLASS_NAMES
 
 def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
@@ -47,7 +47,7 @@ def _atomic_write_json(path: Path, value: dict) -> None:
 def _page(manifest: dict, form: dict) -> str:
     samples = json.dumps(manifest["samples"], ensure_ascii=False).replace("<", "\\u003c")
     initial = json.dumps(form, ensure_ascii=False).replace("<", "\\u003c")
-    names = json.dumps(MODEL_CLASSES, ensure_ascii=False)
+    names = json.dumps(manifest["class_names_ordered"]).replace("<", "\\u003c")
     return f"""<!doctype html>
 <meta charset="utf-8">
 <title>HaGRID P1 QA</title>
@@ -120,7 +120,7 @@ function render(){{
 }}
 render();
 document.querySelector('#bulk').onclick=()=>{{
-  if(!confirm('我已实际逐张查看全部 240 张样本，且全部手势、框和图片均确认 OK。继续吗？')) return;
+  if(!confirm('我已实际逐张查看全部 {len(manifest['samples'])} 张样本，且全部手势、框和图片均确认 OK。继续吗？')) return;
   samples.forEach(s=>decisions[s.packet_id]='ok');
   bulkAttestation={{confirmed:true,statement:'I reviewed every sampled image and all are OK'}};
   document.querySelector('#msg').textContent='已标记全部 OK，请点击保存';
@@ -130,7 +130,7 @@ document.querySelector('#save').onclick=async()=>{{
     bulk_attestation:bulkAttestation,
     decisions:samples.map(s=>({{packet_id:s.packet_id,class:s.class,decision:decisions[s.packet_id]||'',notes:''}}))}};
   const msg=document.querySelector('#msg'); msg.textContent='保存中…';
-  try{{const r=await fetch('/api/review',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}}); const d=await r.json(); if(!r.ok) throw new Error(d.error||'保存失败'); msg.textContent='已保存；后台会自动验证';}}
+  try{{const r=await fetch('/api/review',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}}); const d=await r.json(); if(!r.ok) throw new Error(d.error||'保存失败'); msg.textContent='已保存，请执行 verify 核对审核表';}}
   catch(e){{msg.textContent='错误：'+e.message;}}
 }};
 </script>"""
@@ -188,12 +188,18 @@ class ReviewHandler(BaseHTTPRequestHandler):
             if length <= 0 or length > 2_000_000:
                 raise ValueError("invalid body size")
             value = json.loads(self.rfile.read(length).decode("utf-8"))
+            packet = (self.workspace / "packet.manifest.json").read_bytes()
             current = _read_json(self.workspace / "review.json")
-            if value.get("packet_manifest_sha256") != current.get("packet_manifest_sha256"):
+            digest = hashlib.sha256(packet).hexdigest()
+            if not isinstance(value, dict) or value.get("packet_manifest_sha256") != digest or (
+                current.get("packet_manifest_sha256") != digest
+            ):
                 raise ValueError("packet manifest binding changed")
+            # 抽检配额可变，按原始抽检包计数，不能用上次保存的表单推断。
+            expected = len(json.loads(packet)["samples"])
             decisions = value.get("decisions")
-            if not isinstance(decisions, list) or len(decisions) != 240:
-                raise ValueError("exactly 240 decisions are required")
+            if not isinstance(decisions, list) or len(decisions) != expected:
+                raise ValueError(f"exactly {expected} decisions are required")
             _atomic_write_json(self.workspace / "review.json", value)
             self._json({"status": "SAVED"})
         except (OSError, ValueError, json.JSONDecodeError) as exc:
@@ -210,6 +216,8 @@ def main() -> None:
     required = (workspace / "packet.manifest.json", workspace / "review.json", workspace / "images")
     if not all(path.exists() for path in required):
         raise SystemExit("QA workspace is incomplete")
+    if _read_json(required[0]).get("class_names_ordered") != list(CLASS_NAMES):
+        raise SystemExit("Expected a HaGRIDv2 34-class QA packet in official order")
     handler = type("BoundReviewHandler", (ReviewHandler,), {"workspace": workspace})
     server = ThreadingHTTPServer((args.host, args.port), handler)
     print(f"QA_SERVER_READY http://{args.host}:{args.port}/", flush=True)

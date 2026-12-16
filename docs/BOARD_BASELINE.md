@@ -1,4 +1,6 @@
-# CoreS3 camera and memory baseline (public-source audit, NOT board tested)
+# CoreS3 摄像头与内存：硬件资料和检查清单
+
+本文保留板卡选型依据，实测结果见[独立部署记录](../firmware/README.md)。
 
 Target is **M5Stack CoreS3** (not CoreS3-Lite, S3-EYE, or generic S3). M5Stack documents 16MB flash, **8MB PSRAM**, a **GC0308 (0.3MP) camera**, 2.0-inch LCD and peripheral power-control path.
 

@@ -31,23 +31,18 @@ The HaGRID README refers to a variant of Creative Commons Attribution-ShareAlike
 
 **Commercial/model release assessment:** **NOT CLEARED**. Neither closed-source commercial model rights nor share-alike effects on model weights nor privacy rights can be determined from the dataset PDF alone. Upstream ESP-Detection/Ultralytics AGPL obligations are separate and must also be reviewed.
 
-## P1 stop gate remains
+## 研究用途确认
 
 The PDF's identity/source/hash/text audit is DONE. Actual authorized use requires the owner/reviewer to sign a local research-scope acknowledgement, containing the *exact* PDF SHA256 above, reviewer, valid review date and terms acceptance under ignored data/reviews/hagrid-license-ack.json. The tool rejects any other PDF hash. Do not commit signed acknowledgements or individual metadata to this public repo.
 
-The second gate for image conversion is ten-class **visual** mapping signoff, also held locally. Tools and public CI cannot sign on behalf of a human reviewer. Issue #2 therefore remains open for actual owner/legal clearance, though the missing source PDF is now resolved.
+34 类沿用官方标签。构建后按[训练手册](P2_HAGRID34_TRAINING.md)逐图抽检，再单独确认研究用途。已有 2026-12-02 的研究签核记录，不适用于其他数据集或商业用途。
 
 ## Minimal network acquisition analysis
 
-On 2026-10-20 the official annotation URL returned HTTP 200 with Content-Length **719041314 bytes**, Accept-Ranges: bytes. A 65536-byte tail range returned 206 and a ZIP central directory reporting **121 entries**, offset 719028936 and size 12356 bytes. Exactly **30 JSON entries** match the ten model-source classes across train, val and test, with combined compressed sizes **171848608 bytes**. No individual JSON content or person metadata was fetched for this audit.
+2026-10-20 的公开索引审计记录：官方标注包 719,041,314 字节，65,536 字节尾部请求返回 206，中央目录含 121 项，偏移 719,028,936，大小 12,356 字节。当时只读取了索引。当前全量训练要求本地 34 个来源、三个划分共 102 份标注。
 
 The three no_gesture annotation JSONs alone total **1401844 compressed bytes**, making them an inexpensive local first step *after user research-license acceptance*.
 
 Provenance: https://github.com/DenisZheng/esp32s3-gesture-recognition/actions/runs/39388994357
 
-See P1_DATA_TOOLING.md for the bounded HTTP Range reader and local-only data-validation commands.
-
-
-## Actual next owner action
-
-The original HaGRIDv2 custom English PDF has already been source-reviewed and its SHA256 pinned above; there is no outstanding technical document fetch. The remaining **human** research license signoff and potential commercial/privacy/model-weights legal review cannot be done by GitHub CI. After owner research authorization, start the [P1-06 five-group private train-only visual review](P1_TEN_CLASS_VISUAL_REVIEW.md) rather than trying to sign all ten class mappings without actual example images.
+[本地工具说明](P1_DATA_TOOLING.md)区分了独立的压缩包检查与训练数据构建。研究用途确认不解决商业发布、隐私或模型权重权利问题。
